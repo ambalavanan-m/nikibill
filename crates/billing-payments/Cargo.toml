@@ -1,0 +1,15 @@
+[package]
+name = "billing-payments"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+billing-money = { path = "../billing-money" }
+billing-model = { path = "../billing-model" }
+thiserror.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

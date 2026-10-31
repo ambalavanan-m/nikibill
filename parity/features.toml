@@ -1,0 +1,9 @@
+[features]
+fixed_point_money = { requirement = "Fixed-point 128-bit decimal arithmetic without floats", test = "billing_money::tests::test_fixed_point_arithmetic" }
+bankers_rounding = { requirement = "Banker's (Half-Even) and Half-Up deterministic rounding", test = "billing_money::tests::test_bankers_rounding" }
+tamper_evident_audit = { requirement = "SHA-256 hash chained immutable fiscal audit logging", test = "billing_crypto::tests::test_hash_chain" }
+atomic_store = { requirement = "Atomic SQLite commit guards and safe persistence", test = "billing_store::tests::test_atomic_commit" }
+gap_free_numbering = { requirement = "Gap-free sequential transactional invoice numbering", test = "billing_numbering::tests::test_sequential_numbering" }
+invoice_state_machine = { requirement = "Strict state machine for draft, finalize, void", test = "billing_invoicing::tests::test_invoice_lifecycle" }
+engine_undo_redo = { requirement = "Deep undo/redo command pattern in facade", test = "billing_engine::tests::test_undo_redo" }
+mcp_tool_parity = { requirement = "Headless MCP tools mirror all engine capabilities", test = "billing_automation::tests::test_mcp_tools" }

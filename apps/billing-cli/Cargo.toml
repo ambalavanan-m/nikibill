@@ -1,0 +1,21 @@
+[package]
+name = "billing-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+billing-money = { path = "../../crates/billing-money" }
+billing-model = { path = "../../crates/billing-model" }
+billing-store = { path = "../../crates/billing-store" }
+billing-engine = { path = "../../crates/billing-engine" }
+billing-automation = { path = "../../crates/billing-automation" }
+billing-ui-egui = { path = "../../crates/billing-ui-egui" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

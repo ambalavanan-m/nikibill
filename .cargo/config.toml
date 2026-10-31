@@ -1,0 +1,9 @@
+[registries.crates-io]
+protocol = "sparse"
+
+[http]
+multiplexing = false
+timeout = 60
+
+[net]
+retry = 5

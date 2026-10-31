@@ -1,0 +1,16 @@
+[package]
+name = "billing-audit"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+billing-crypto = { path = "../billing-crypto" }
+billing-time = { path = "../billing-time" }
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,8 @@
-use egui::{Color32, RichText, Ui};
+use egui::{Color32, RichText, Ui, Vec2};
 use nikibill_db::Database;
 use nikibill_ocr::{ExtractedBill, InvoiceTextParser};
+
+use crate::theme::{card_frame, highlight_card_frame, sunken_frame, ThemeTokens};
 
 pub struct OcrScreen {
     pub raw_text_input: String,
@@ -36,20 +38,24 @@ Grand Total: 10561.00
 }
 
 impl OcrScreen {
-    pub fn ui(&mut self, ui: &mut Ui, db: &Database) {
+    pub fn ui(&mut self, ui: &mut Ui, _db: &Database) {
+        let tokens = ThemeTokens::default();
+
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
-                ui.heading("On-Device Offline OCR Bill Scanner");
-                ui.separator();
+                ui.heading(RichText::new("📷 On-Device Offline OCR Bill Scanner").color(tokens.text_primary));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(
+                        egui::Button::new(RichText::new("⚡ Extract Bill Data").strong().color(Color32::WHITE))
+                            .fill(tokens.primary),
+                    ).clicked() {
+                        let extracted = InvoiceTextParser::parse(&self.raw_text_input);
+                        self.extracted_bill = Some(extracted);
+                        self.status_message = Some("Parsed bill text successfully!".into());
+                    }
 
-                if ui.button(RichText::new("Extract Bill Data").strong().color(Color32::WHITE)).clicked() {
-                    let extracted = InvoiceTextParser::parse(&self.raw_text_input);
-                    self.extracted_bill = Some(extracted);
-                    self.status_message = Some("Parsed bill text successfully!".into());
-                }
-
-                if ui.button("Load Sample Receipt").clicked() {
-                    self.raw_text_input = r#"Modern Stationary & Office Mart
+                    if ui.button(RichText::new("Load Sample Receipt").color(tokens.accent_cyan)).clicked() {
+                        self.raw_text_input = r#"Modern Stationary & Office Mart
 Fort, Mumbai, MH - 400001
 GSTIN: 27AABCU9603R1ZM
 Bill No: BILL-5542
@@ -64,84 +70,91 @@ CGST: 261.00
 SGST: 261.00
 Total Amount: 3422.00
 "#.to_string();
-                }
+                    }
+                });
             });
 
             if let Some(msg) = &self.status_message {
-                ui.label(RichText::new(msg).color(Color32::from_rgb(16, 185, 129)));
+                ui.add_space(4.0);
+                ui.label(RichText::new(msg).color(tokens.primary).strong());
             }
 
-            ui.separator();
+            ui.add_space(8.0);
 
             ui.columns(2, |cols| {
                 // Column 1: Scanned bill text / raw OCR input
                 cols[0].vertical(|ui| {
-                    ui.label(RichText::new("Paper Bill Text / Scanned OCR Input:").strong());
-                    ui.add_sized(
-                        [ui.available_width(), 400.0],
-                        egui::TextEdit::multiline(&mut self.raw_text_input).font(egui::TextStyle::Monospace),
-                    );
+                    card_frame(&tokens).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Paper Bill Text / Scanned OCR Input:").strong().color(tokens.accent_cyan));
+                        ui.separator();
+
+                        egui::ScrollArea::vertical().max_height(ui.available_height() - 20.0).show(ui, |ui| {
+                            ui.add_sized(
+                                [ui.available_width(), 380.0],
+                                egui::TextEdit::multiline(&mut self.raw_text_input)
+                                    .font(egui::TextStyle::Monospace)
+                                    .hint_text("Paste receipt text or OCR scanned text here..."),
+                            );
+                        });
+                    });
                 });
 
                 // Column 2: Key-value extracted draft purchase bill
                 cols[1].vertical(|ui| {
-                    ui.label(RichText::new("Extracted Purchase Bill Fields:").strong());
-
-                    if let Some(bill) = &self.extracted_bill {
-                        ui.group(|ui| {
-                            ui.label(RichText::new(format!("Vendor: {}", bill.vendor_name)).strong().size(16.0));
-                            if let Some(gstin) = &bill.vendor_gstin {
-                                ui.label(RichText::new(format!("Vendor GSTIN: {}", gstin)).color(Color32::from_rgb(16, 185, 129)));
-                            }
-                            ui.label(format!("Invoice No: {}", bill.invoice_number));
-                            ui.label(format!("Date: {}", bill.invoice_date.format("%d-%m-%Y")));
-                        });
-
+                    card_frame(&tokens).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Extracted Purchase Bill Fields:").strong().color(tokens.primary));
                         ui.separator();
-                        ui.label(RichText::new(format!("Extracted Line Items ({}):", bill.items.len())).strong());
-                        egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
-                            egui::Grid::new("ocr_items_grid").striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
-                                ui.label("Item");
-                                ui.label("Qty");
-                                ui.label("Rate");
-                                ui.label("Total");
-                                ui.end_row();
 
-                                for itm in &bill.items {
-                                    ui.label(&itm.description);
-                                    ui.label(itm.quantity.to_string());
-                                    ui.label(format!("₹{:.2}", itm.unit_price));
-                                    ui.label(format!("₹{:.2}", itm.total_amount));
-                                    ui.end_row();
+                        if let Some(bill) = &self.extracted_bill {
+                            sunken_frame(&tokens).show(ui, |ui| {
+                                ui.label(RichText::new(format!("Vendor: {}", bill.vendor_name)).strong().size(16.0));
+                                if let Some(gstin) = &bill.vendor_gstin {
+                                    ui.label(RichText::new(format!("Vendor GSTIN: {}", gstin)).color(tokens.primary).strong());
                                 }
+                                ui.label(format!("Invoice No: {}", bill.invoice_number));
+                                ui.label(format!("Date: {}", bill.invoice_date.format("%d-%m-%Y")));
                             });
-                        });
 
-                        ui.separator();
-                        ui.label(format!("Subtotal: ₹{:.2}", bill.subtotal));
-                        ui.label(format!("CGST: ₹{:.2} | SGST: ₹{:.2} | IGST: ₹{:.2}", bill.cgst, bill.sgst, bill.igst));
-                        ui.label(
-                            RichText::new(format!("Grand Total: ₹{:.2}", bill.grand_total))
-                                .size(22.0)
-                                .color(Color32::from_rgb(16, 185, 129))
-                                .strong(),
-                        );
+                            ui.add_space(8.0);
+                            ui.label(RichText::new("Extracted Line Items:").strong().color(tokens.text_primary));
 
-                        ui.separator();
-                        if ui.button(RichText::new("Save as Draft Purchase Bill").strong().color(Color32::WHITE)).clicked() {
-                            let draft_voucher = InvoiceTextParser::to_draft_purchase_bill(bill);
-                            match db.create_voucher_atomic(&draft_voucher) {
-                                Ok(_) => {
-                                    self.status_message = Some(format!("Saved draft purchase bill: {}", draft_voucher.voucher_number));
-                                }
-                                Err(e) => {
-                                    self.status_message = Some(format!("Error saving draft bill: {}", e));
-                                }
-                            }
+                            egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                                egui::Grid::new("ocr_items_grid")
+                                    .striped(true)
+                                    .min_col_width(70.0)
+                                    .spacing(Vec2::new(10.0, 6.0))
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new("Item Name").strong().color(tokens.text_muted));
+                                        ui.label(RichText::new("Qty").strong().color(tokens.text_muted));
+                                        ui.label(RichText::new("Rate ₹").strong().color(tokens.text_muted));
+                                        ui.label(RichText::new("Total ₹").strong().color(tokens.text_muted));
+                                        ui.end_row();
+
+                                        for item in &bill.items {
+                                            ui.label(RichText::new(&item.description).strong());
+                                            ui.label(format!("{:.0}", item.quantity));
+                                            ui.label(format!("₹{:.2}", item.unit_price));
+                                            ui.label(RichText::new(format!("₹{:.2}", item.total_amount)).strong().color(tokens.primary));
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
+
+                            ui.add_space(8.0);
+                            highlight_card_frame(&tokens, tokens.primary).show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("Grand Total:").strong().size(16.0));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.label(RichText::new(format!("₹ {:.2}", bill.grand_total)).size(22.0).strong().color(tokens.primary));
+                                    });
+                                });
+                            });
+                        } else {
+                            ui.label(RichText::new("Click 'Extract Bill Data' to automatically parse vendor, dates, line items, and totals.").color(tokens.text_muted));
                         }
-                    } else {
-                        ui.label("Paste bill text or load a receipt and click 'Extract Bill Data' to inspect structured key-value extractions.");
-                    }
+                    });
                 });
             });
         });

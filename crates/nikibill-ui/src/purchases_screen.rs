@@ -1,11 +1,13 @@
 use chrono::{Datelike, Utc};
-use egui::{Color32, RichText, Ui};
+use egui::{Color32, RichText, Ui, Vec2};
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use std::str::FromStr;
 
 use nikibill_core::*;
 use nikibill_db::Database;
+
+use crate::theme::{card_frame, status_badge, ThemeTokens};
 
 pub struct PurchasesScreen {
     pub is_add_expense_open: bool,
@@ -32,79 +34,95 @@ impl Default for PurchasesScreen {
 
 impl PurchasesScreen {
     pub fn ui(&mut self, ui: &mut Ui, db: &Database) {
+        let tokens = ThemeTokens::default();
+
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
-                ui.heading("Purchase Invoices, PO & Expense Management");
-                ui.separator();
-
-                if ui.button(RichText::new("+ Record Expense").strong().color(Color32::WHITE)).clicked() {
-                    self.is_add_expense_open = true;
-                }
+                ui.heading(RichText::new("🛒 Purchase Invoices, PO & Expense Operations").color(tokens.text_primary));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(
+                        egui::Button::new(RichText::new("+ Record Operational Expense").strong().color(Color32::WHITE))
+                            .fill(tokens.primary),
+                    ).clicked() {
+                        self.is_add_expense_open = true;
+                    }
+                });
             });
 
             if let Some(msg) = &self.status_message {
-                ui.label(RichText::new(msg).color(Color32::from_rgb(16, 185, 129)));
+                ui.add_space(4.0);
+                ui.label(RichText::new(msg).color(tokens.primary).strong());
             }
 
-            ui.separator();
+            ui.add_space(8.0);
 
             // Two-column layout: Left: Purchase Bills, Right: Operational Expenses
             ui.columns(2, |cols| {
                 // Column 1: Purchases
                 cols[0].vertical(|ui| {
-                    ui.label(RichText::new("Supplier Purchase Bills").strong().size(16.0));
-                    let purchases = db.list_vouchers(Some(VoucherType::PurchaseBill), 50).unwrap_or_default();
+                    card_frame(&tokens).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Supplier Purchase Bills").strong().size(15.0).color(tokens.accent_cyan));
+                        ui.separator();
 
-                    egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
-                        egui::Grid::new("purchases_grid")
-                            .striped(true)
-                            .min_col_width(70.0)
-                            .spacing([8.0, 6.0])
-                            .show(ui, |ui| {
-                                ui.label(RichText::new("Bill No").strong());
-                                ui.label(RichText::new("Date").strong());
-                                ui.label(RichText::new("Total").strong());
-                                ui.label(RichText::new("Payment").strong());
-                                ui.end_row();
+                        let purchases = db.list_vouchers(Some(VoucherType::PurchaseBill), 50).unwrap_or_default();
 
-                                for p in &purchases {
-                                    ui.label(&p.voucher_number);
-                                    ui.label(p.voucher_date.format("%d-%m-%Y").to_string());
-                                    ui.label(format!("₹{:.2}", p.grand_total));
-                                    ui.label(p.payment_mode.to_string());
+                        egui::ScrollArea::vertical().max_height(ui.available_height() - 20.0).show(ui, |ui| {
+                            egui::Grid::new("purchases_grid")
+                                .striped(true)
+                                .min_col_width(70.0)
+                                .spacing(Vec2::new(10.0, 8.0))
+                                .show(ui, |ui| {
+                                    ui.label(RichText::new("Bill No").strong().color(tokens.text_muted));
+                                    ui.label(RichText::new("Date").strong().color(tokens.text_muted));
+                                    ui.label(RichText::new("Total ₹").strong().color(tokens.text_primary));
+                                    ui.label(RichText::new("Payment").strong().color(tokens.text_muted));
                                     ui.end_row();
-                                }
-                            });
+
+                                    for p in &purchases {
+                                        ui.label(RichText::new(&p.voucher_number).monospace().strong().color(tokens.accent_cyan));
+                                        ui.label(p.voucher_date.format("%d-%m-%Y").to_string());
+                                        ui.label(RichText::new(format!("₹ {:.2}", p.grand_total)).strong().color(tokens.primary));
+                                        status_badge(ui, &p.payment_mode.to_string(), tokens.bg_card_secondary, tokens.text_secondary);
+                                        ui.end_row();
+                                    }
+                                });
+                        });
                     });
                 });
 
                 // Column 2: Expenses
                 cols[1].vertical(|ui| {
-                    ui.label(RichText::new("Operational Expenses").strong().size(16.0));
-                    let today = Utc::now().date_naive();
-                    let start_month = today.with_day(1).unwrap_or(today);
-                    let expenses = db.list_expenses(start_month, today).unwrap_or_default();
+                    card_frame(&tokens).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new("Operational Expenses").strong().size(15.0).color(tokens.warning_amber));
+                        ui.separator();
 
-                    egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
-                        egui::Grid::new("expenses_grid")
-                            .striped(true)
-                            .min_col_width(70.0)
-                            .spacing([8.0, 6.0])
-                            .show(ui, |ui| {
-                                ui.label(RichText::new("Voucher").strong());
-                                ui.label(RichText::new("Category").strong());
-                                ui.label(RichText::new("Amount").strong());
-                                ui.label(RichText::new("Notes").strong());
-                                ui.end_row();
+                        let today = Utc::now().date_naive();
+                        let start_month = today.with_day(1).unwrap_or(today);
+                        let expenses = db.list_expenses(start_month, today).unwrap_or_default();
 
-                                for e in &expenses {
-                                    ui.label(&e.voucher_number);
-                                    ui.label(&e.category);
-                                    ui.label(RichText::new(format!("₹{:.2}", e.amount)).color(Color32::from_rgb(244, 63, 94)).strong());
-                                    ui.label(&e.notes);
+                        egui::ScrollArea::vertical().max_height(ui.available_height() - 20.0).show(ui, |ui| {
+                            egui::Grid::new("expenses_grid")
+                                .striped(true)
+                                .min_col_width(70.0)
+                                .spacing(Vec2::new(10.0, 8.0))
+                                .show(ui, |ui| {
+                                    ui.label(RichText::new("Voucher").strong().color(tokens.text_muted));
+                                    ui.label(RichText::new("Category").strong().color(tokens.text_muted));
+                                    ui.label(RichText::new("Amount ₹").strong().color(tokens.danger_rose));
+                                    ui.label(RichText::new("Notes").strong().color(tokens.text_muted));
                                     ui.end_row();
-                                }
-                            });
+
+                                    for e in &expenses {
+                                        ui.label(RichText::new(&e.voucher_number).monospace().size(11.0).color(tokens.text_secondary));
+                                        status_badge(ui, &e.category, tokens.warning_amber.linear_multiply(0.2), tokens.warning_amber);
+                                        ui.label(RichText::new(format!("₹ {:.2}", e.amount)).color(tokens.danger_rose).strong());
+                                        ui.label(RichText::new(&e.notes).color(tokens.text_muted));
+                                        ui.end_row();
+                                    }
+                                });
+                        });
                     });
                 });
             });
@@ -115,8 +133,9 @@ impl PurchasesScreen {
             egui::Window::new("Record Operating Expense")
                 .collapsible(false)
                 .resizable(false)
-                .default_size([380.0, 300.0])
+                .default_size([400.0, 320.0])
                 .show(ui.ctx(), |ui| {
+                    ui.label(RichText::new("Expense Details").strong().color(tokens.primary));
                     ui.horizontal(|ui| {
                         ui.label("Category:");
                         egui::ComboBox::from_label("")
@@ -148,9 +167,13 @@ impl PurchasesScreen {
                         ui.text_edit_singleline(&mut self.exp_notes);
                     });
 
+                    ui.add_space(10.0);
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if ui.button(RichText::new("Record Expense").strong().color(Color32::WHITE)).clicked() {
+                        if ui.add(
+                            egui::Button::new(RichText::new("💾 Record Expense Voucher").strong().color(Color32::WHITE))
+                                .fill(tokens.primary),
+                        ).clicked() {
                             let amount = Decimal::from_str(&self.exp_amount).unwrap_or(dec!(0));
                             if amount > dec!(0) {
                                 let exp = Expense {

@@ -8,6 +8,8 @@ use nikibill_core::*;
 use nikibill_db::Database;
 use nikibill_hardware::{format_voucher_receipt, receipt_preview_text, PrinterSpooler, ScaleConfig, ScaleReader, ThermalWidth};
 
+use crate::theme::{card_frame, highlight_card_frame, sunken_frame, ThemeTokens};
+
 pub struct PosScreen {
     pub barcode_input: String,
     pub search_query: String,
@@ -54,10 +56,12 @@ impl Default for PosScreen {
 
 impl PosScreen {
     pub fn ui(&mut self, ui: &mut Ui, db: &Database) {
+        let tokens = ThemeTokens::default();
+
         // Keyboard shortcuts
         if ui.input(|i| i.key_pressed(Key::F1)) {
             self.clear_cart();
-            self.status_message = Some("Started New Bill [F1]".to_string());
+            self.status_message = Some("Cleared Cart [F1]".to_string());
         }
         if ui.input(|i| i.key_pressed(Key::F5)) && !self.cart_items.is_empty() {
             self.is_tender_dialog_open = true;
@@ -69,166 +73,291 @@ impl PosScreen {
             let _ = self.undo_manager.redo(&mut self.cart_items, &mut self.additional_discount);
         }
 
-        ui.vertical(|ui| {
-            // Header Bar: Barcode scan input + Customer Phone + Weighing Scale
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Scan [F2]:").strong().color(Color32::from_rgb(99, 102, 241)));
-                let text_edit = ui.add_sized([180.0, 26.0], egui::TextEdit::singleline(&mut self.barcode_input));
-                if (text_edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))) || ui.button("Add").clicked() {
-                    self.add_item_by_barcode(db);
-                    text_edit.request_focus();
-                }
+        let tax_summary = self.calculate_summary(db);
+        let total_units: Decimal = self.cart_items.iter().map(|i| i.quantity).sum();
 
-                ui.separator();
-                ui.label(RichText::new("Item Search:").strong());
-                ui.add_sized([160.0, 26.0], egui::TextEdit::singleline(&mut self.search_query));
-                if !self.search_query.trim().is_empty() {
-                    if let Ok(matched_items) = db.list_items(&self.search_query) {
-                        for item in matched_items.iter().take(2) {
-                            if ui.button(format!("+ {}", item.name)).clicked() {
-                                self.add_item_to_cart(item);
-                                self.search_query.clear();
+        // 2-Column Responsive Cockpit Layout
+        let total_width = ui.available_width();
+        let right_width = 330.0_f32.min(total_width * 0.40);
+        let left_width = (total_width - right_width - 16.0).max(400.0);
+
+        ui.horizontal_top(|ui| {
+            // LEFT COLUMN (65%): Barcode Scan + Item Search + Cart Data Grid
+            ui.allocate_ui(Vec2::new(left_width, ui.available_height()), |ui| {
+                ui.vertical(|ui| {
+                    // Search & Scan Controls Card
+                    card_frame(&tokens).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("🏷 Barcode [F2]:").strong().color(tokens.accent_cyan));
+                            let text_edit = ui.add_sized(
+                                [170.0, 26.0],
+                                egui::TextEdit::singleline(&mut self.barcode_input)
+                                    .hint_text("Scan or type barcode..."),
+                            );
+                            if (text_edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
+                                || ui.button(RichText::new("Add").strong()).clicked()
+                            {
+                                self.add_item_by_barcode(db);
+                                text_edit.request_focus();
                             }
-                        }
-                    }
-                }
 
-                ui.separator();
-                ui.label(RichText::new("Customer Phone:").strong());
-                ui.add_sized([130.0, 26.0], egui::TextEdit::singleline(&mut self.customer_phone));
+                            ui.separator();
 
-                ui.separator();
-                if ui.button("Scale Weight").on_hover_text("Read from RS-232 COM weighing scale").clicked() {
-                    self.read_scale_weight();
-                }
+                            ui.label(RichText::new("🔍 Search:").strong().color(tokens.text_primary));
+                            ui.add_sized(
+                                [160.0, 26.0],
+                                egui::TextEdit::singleline(&mut self.search_query)
+                                    .hint_text("Item name / SKU..."),
+                            );
+                            if !self.search_query.trim().is_empty() {
+                                if let Ok(matched_items) = db.list_items(&self.search_query) {
+                                    for item in matched_items.iter().take(2) {
+                                        if ui.button(RichText::new(format!("+ {}", item.name)).size(11.0)).clicked() {
+                                            self.add_item_to_cart(item);
+                                            self.search_query.clear();
+                                        }
+                                    }
+                                }
+                            }
 
-                if ui.button("New Bill [F1]").clicked() {
-                    self.clear_cart();
-                }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button(RichText::new("🧹 Clear [F1]").color(tokens.text_muted)).clicked() {
+                                    self.clear_cart();
+                                }
+                                if ui.button(RichText::new("⚖ Scale").color(tokens.accent_cyan))
+                                    .on_hover_text("Read from RS-232 COM weighing scale")
+                                    .clicked()
+                                {
+                                    self.read_scale_weight();
+                                }
+                            });
+                        });
+
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("👤 Customer Phone:").size(12.0).color(tokens.text_secondary));
+                            ui.add_sized(
+                                [140.0, 22.0],
+                                egui::TextEdit::singleline(&mut self.customer_phone).hint_text("Optional mobile #"),
+                            );
+
+                            if let Some(msg) = &self.status_message {
+                                ui.separator();
+                                ui.label(RichText::new(msg).size(12.0).color(tokens.primary).strong());
+                            }
+                        });
+                    });
+
+                    ui.add_space(8.0);
+
+                    // Cart Data Grid Card
+                    card_frame(&tokens).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("🛒 Active Order Items").strong().size(14.0).color(tokens.text_primary));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(format!("{} items ({} units)", self.cart_items.len(), total_units))
+                                        .size(12.0)
+                                        .color(tokens.text_muted),
+                                );
+                            });
+                        });
+                        ui.separator();
+
+                        egui::ScrollArea::vertical()
+                            .max_height(ui.available_height() - 30.0)
+                            .show(ui, |ui| {
+                                egui::Grid::new("pos_cart_grid")
+                                    .striped(true)
+                                    .min_col_width(60.0)
+                                    .spacing(Vec2::new(12.0, 8.0))
+                                    .show(ui, |ui| {
+                                        // Header Row
+                                        ui.label(RichText::new("#").strong().color(tokens.text_muted));
+                                        ui.label(RichText::new("Item Description").strong().color(tokens.text_primary));
+                                        ui.label(RichText::new("HSN").strong().color(tokens.text_muted));
+                                        ui.label(RichText::new("Qty").strong().color(tokens.text_primary));
+                                        ui.label(RichText::new("Rate ₹").strong().color(tokens.text_primary));
+                                        ui.label(RichText::new("Tax %").strong().color(tokens.text_muted));
+                                        ui.label(RichText::new("Total ₹").strong().color(tokens.text_primary));
+                                        ui.label(RichText::new("Action").strong().color(tokens.text_muted));
+                                        ui.end_row();
+
+                                        let mut remove_index = None;
+                                        for (idx, item) in self.cart_items.iter_mut().enumerate() {
+                                            ui.label(RichText::new(format!("{}", idx + 1)).color(tokens.text_muted));
+                                            ui.label(RichText::new(&item.item_name).strong());
+                                            ui.label(RichText::new(&item.hsn_sac).size(11.0).color(tokens.text_secondary));
+
+                                            // Qty Controls [-] Qty [+]
+                                            ui.horizontal(|ui| {
+                                                if ui.small_button("-").clicked() && item.quantity > dec!(1) {
+                                                    item.quantity -= dec!(1);
+                                                    let breakdown = calculate_line_tax(
+                                                        item.quantity,
+                                                        item.unit_price,
+                                                        item.discount_pct,
+                                                        item.tax_rate_pct,
+                                                        dec!(0),
+                                                        TaxJurisdiction::IntraState,
+                                                    );
+                                                    item.taxable_value = breakdown.taxable_value;
+                                                    item.cgst_amount = breakdown.cgst_amount;
+                                                    item.sgst_amount = breakdown.sgst_amount;
+                                                    item.total = breakdown.line_total;
+                                                }
+                                                ui.label(RichText::new(item.quantity.to_string()).strong());
+                                                if ui.small_button("+").clicked() {
+                                                    item.quantity += dec!(1);
+                                                    let breakdown = calculate_line_tax(
+                                                        item.quantity,
+                                                        item.unit_price,
+                                                        item.discount_pct,
+                                                        item.tax_rate_pct,
+                                                        dec!(0),
+                                                        TaxJurisdiction::IntraState,
+                                                    );
+                                                    item.taxable_value = breakdown.taxable_value;
+                                                    item.cgst_amount = breakdown.cgst_amount;
+                                                    item.sgst_amount = breakdown.sgst_amount;
+                                                    item.total = breakdown.line_total;
+                                                }
+                                            });
+
+                                            ui.label(format!("₹{:.2}", item.unit_price));
+                                            ui.label(format!("{}%", item.tax_rate_pct));
+                                            ui.label(
+                                                RichText::new(format!("₹{:.2}", item.total))
+                                                    .strong()
+                                                    .color(tokens.primary),
+                                            );
+
+                                            if ui.button(RichText::new("🗑").color(tokens.danger_rose)).on_hover_text("Remove line item").clicked() {
+                                                remove_index = Some(idx);
+                                            }
+                                            ui.end_row();
+                                        }
+
+                                        if let Some(i) = remove_index {
+                                            let removed = self.cart_items.remove(i);
+                                            self.undo_manager.record_action(PosCartAction::RemoveItem { index: i, item: removed });
+                                        }
+                                    });
+                            });
+                    });
+                });
             });
 
-            if let Some(msg) = &self.status_message {
-                ui.label(RichText::new(msg).color(Color32::from_rgb(16, 185, 129)));
-            }
+            ui.add_space(8.0);
 
-            ui.separator();
+            // RIGHT COLUMN (35%): High-Contrast Billing Cockpit & Tender Card
+            ui.allocate_ui(Vec2::new(right_width, ui.available_height()), |ui| {
+                ui.vertical(|ui| {
+                    highlight_card_frame(&tokens, tokens.primary).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
 
-            // Cart Table
-            let tax_summary = self.calculate_summary(db);
+                        // Header
+                        ui.label(
+                            RichText::new("⚡ BILLING COCKPIT")
+                                .size(13.0)
+                                .color(tokens.primary)
+                                .strong(),
+                        );
+                        ui.separator();
 
-            egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                egui::Grid::new("pos_cart_grid")
-                    .striped(true)
-                    .min_col_width(70.0)
-                    .spacing(Vec2::new(12.0, 6.0))
-                    .show(ui, |ui| {
-                        ui.label(RichText::new("#").strong());
-                        ui.label(RichText::new("Item Name").strong());
-                        ui.label(RichText::new("HSN").strong());
-                        ui.label(RichText::new("Qty").strong());
-                        ui.label(RichText::new("Rate").strong());
-                        ui.label(RichText::new("Tax %").strong());
-                        ui.label(RichText::new("Total").strong());
-                        ui.label(RichText::new("Action").strong());
-                        ui.end_row();
+                        // Grand Total Banner
+                        sunken_frame(&tokens).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.vertical_centered(|ui| {
+                                ui.label(RichText::new("TOTAL PAYABLE AMOUNT").size(11.0).color(tokens.text_muted));
+                                ui.label(
+                                    RichText::new(format!("₹ {:.2}", tax_summary.grand_total))
+                                        .size(32.0)
+                                        .color(tokens.primary)
+                                        .strong(),
+                                );
+                            });
+                        });
 
-                        let mut remove_index = None;
-                        for (idx, item) in self.cart_items.iter_mut().enumerate() {
-                            ui.label(format!("{}", idx + 1));
-                            ui.label(&item.item_name);
-                            ui.label(&item.hsn_sac);
+                        ui.add_space(8.0);
 
-                            // Qty controls
-                            ui.horizontal(|ui| {
-                                if ui.small_button("-").clicked() && item.quantity > dec!(1) {
-                                    item.quantity -= dec!(1);
-                                    let breakdown = calculate_line_tax(
-                                        item.quantity,
-                                        item.unit_price,
-                                        item.discount_pct,
-                                        item.tax_rate_pct,
-                                        dec!(0),
-                                        TaxJurisdiction::IntraState,
-                                    );
-                                    item.taxable_value = breakdown.taxable_value;
-                                    item.cgst_amount = breakdown.cgst_amount;
-                                    item.sgst_amount = breakdown.sgst_amount;
-                                    item.total = breakdown.line_total;
-                                }
-                                ui.label(item.quantity.to_string());
-                                if ui.small_button("+").clicked() {
-                                    item.quantity += dec!(1);
-                                    let breakdown = calculate_line_tax(
-                                        item.quantity,
-                                        item.unit_price,
-                                        item.discount_pct,
-                                        item.tax_rate_pct,
-                                        dec!(0),
-                                        TaxJurisdiction::IntraState,
-                                    );
-                                    item.taxable_value = breakdown.taxable_value;
-                                    item.cgst_amount = breakdown.cgst_amount;
-                                    item.sgst_amount = breakdown.sgst_amount;
-                                    item.total = breakdown.line_total;
+                        // Line Item & Tax Breakdown
+                        egui::Grid::new("pos_summary_breakdown_grid")
+                            .num_columns(2)
+                            .spacing(Vec2::new(12.0, 6.0))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new("Subtotal:").color(tokens.text_secondary));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(format!("₹ {:.2}", tax_summary.subtotal));
+                                });
+                                ui.end_row();
+
+                                ui.label(RichText::new("CGST:").color(tokens.text_secondary));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(format!("₹ {:.2}", tax_summary.cgst_total));
+                                });
+                                ui.end_row();
+
+                                ui.label(RichText::new("SGST:").color(tokens.text_secondary));
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(format!("₹ {:.2}", tax_summary.sgst_total));
+                                });
+                                ui.end_row();
+
+                                if tax_summary.round_off != dec!(0) {
+                                    ui.label(RichText::new("Round Off:").color(tokens.text_secondary));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.label(format!("₹ {:.2}", tax_summary.round_off));
+                                    });
+                                    ui.end_row();
                                 }
                             });
 
-                            ui.label(format!("₹{:.2}", item.unit_price));
-                            ui.label(format!("{}%", item.tax_rate_pct));
-                            ui.label(RichText::new(format!("₹{:.2}", item.total)).strong());
+                        ui.separator();
 
-                            if ui.button("Del").clicked() {
-                                remove_index = Some(idx);
+                        // Quick Payment Tender Buttons
+                        ui.label(RichText::new("Quick Tender Options:").strong().size(12.0).color(tokens.text_primary));
+                        ui.horizontal(|ui| {
+                            if ui.button(RichText::new("💵 Cash [F5]").strong()).clicked() && !self.cart_items.is_empty() {
+                                self.selected_payment_mode = PaymentMode::Cash;
+                                self.complete_sale(db);
                             }
-                            ui.end_row();
-                        }
+                            if ui.button(RichText::new("📱 UPI").strong()).clicked() && !self.cart_items.is_empty() {
+                                self.selected_payment_mode = PaymentMode::UPI;
+                                self.complete_sale(db);
+                            }
+                            if ui.button(RichText::new("💳 Card").strong()).clicked() && !self.cart_items.is_empty() {
+                                self.selected_payment_mode = PaymentMode::Card;
+                                self.complete_sale(db);
+                            }
+                        });
 
-                        if let Some(i) = remove_index {
-                            let removed = self.cart_items.remove(i);
-                            self.undo_manager.record_action(PosCartAction::RemoveItem { index: i, item: removed });
-                        }
-                    });
-            });
+                        ui.add_space(8.0);
 
-            ui.separator();
-
-            // Checkout Footer
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(format!("Subtotal: ₹{:.2}", tax_summary.subtotal));
-                    ui.label(format!("CGST: ₹{:.2} | SGST: ₹{:.2} | IGST: ₹{:.2}", tax_summary.cgst_total, tax_summary.sgst_total, tax_summary.igst_total));
-                    if tax_summary.round_off != dec!(0) {
-                        ui.label(format!("Round Off: ₹{:.2}", tax_summary.round_off));
-                    }
-                    ui.label(
-                        RichText::new(format!("Grand Total: ₹{:.2}", tax_summary.grand_total))
-                            .size(26.0)
-                            .color(Color32::from_rgb(16, 185, 129))
-                            .strong(),
-                    );
-                });
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add_sized(
-                        [180.0, 48.0],
-                        egui::Button::new(
-                            RichText::new("PAY & PRINT [F5]")
-                                .size(18.0)
-                                .color(Color32::WHITE)
-                                .strong(),
-                        ).fill(Color32::from_rgb(16, 185, 129)),
-                    )
-                    .clicked()
-                    {
-                        if !self.cart_items.is_empty() {
+                        // Primary Pay & Print Button
+                        let pay_button = ui.add_sized(
+                            Vec2::new(ui.available_width(), 46.0),
+                            egui::Button::new(
+                                RichText::new("💳 FINALIZE & PRINT [F5]")
+                                    .size(16.0)
+                                    .color(Color32::WHITE)
+                                    .strong(),
+                            )
+                            .fill(tokens.primary),
+                        );
+                        if pay_button.clicked() && !self.cart_items.is_empty() {
                             self.is_tender_dialog_open = true;
                         }
-                    }
 
-                    if ui.button("Quick Cash Sale").clicked() && !self.cart_items.is_empty() {
-                        self.selected_payment_mode = PaymentMode::Cash;
-                        self.complete_sale(db);
-                    }
+                        if let Some(v) = &self.last_completed_voucher {
+                            ui.add_space(6.0);
+                            if ui.button(RichText::new(format!("🖨 Preview Receipt ({})", v.voucher_number)).size(11.0)).clicked() {
+                                self.is_receipt_preview_open = true;
+                            }
+                        }
+                    });
                 });
             });
         });
@@ -236,26 +365,30 @@ impl PosScreen {
         // Tender Modal Dialog
         if self.is_tender_dialog_open {
             let summary = self.calculate_summary(db);
-            egui::Window::new("Payment & Tender [F5]")
+            egui::Window::new("Payment & Tender Cockpit [F5]")
                 .collapsible(false)
                 .resizable(false)
-                .default_size([400.0, 300.0])
+                .default_size([420.0, 320.0])
                 .show(ui.ctx(), |ui| {
-                    ui.heading(format!("Total Due: ₹{:.2}", summary.grand_total));
+                    ui.heading(
+                        RichText::new(format!("Grand Total Due: ₹{:.2}", summary.grand_total))
+                            .color(tokens.primary)
+                            .strong(),
+                    );
                     ui.separator();
 
-                    ui.label("Select Payment Mode:");
+                    ui.label(RichText::new("Select Tender Mode:").strong());
                     ui.horizontal(|ui| {
-                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::Cash, "Cash");
-                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::UPI, "UPI / QR");
-                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::Card, "Card");
-                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::Credit, "Credit (Khata)");
-                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::Split, "Split Tender");
+                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::Cash, "💵 Cash");
+                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::UPI, "📱 UPI / QR");
+                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::Card, "💳 Card");
+                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::Credit, "📝 Khata (Credit)");
+                        ui.selectable_value(&mut self.selected_payment_mode, PaymentMode::Split, "⚖ Split");
                     });
 
                     if self.selected_payment_mode == PaymentMode::Split {
                         ui.separator();
-                        ui.label("Split Amounts:");
+                        ui.label(RichText::new("Split Tenders:").strong());
                         ui.horizontal(|ui| {
                             ui.label("Cash:");
                             let mut cash_str = self.split_cash.to_string();
@@ -285,9 +418,17 @@ impl PosScreen {
                         });
                     }
 
+                    ui.add_space(10.0);
                     ui.separator();
                     ui.horizontal(|ui| {
-                        if ui.button(RichText::new("Confirm & Print Bill").strong().color(Color32::WHITE)).clicked() {
+                        if ui.add(
+                            egui::Button::new(
+                                RichText::new("Confirm & Print Receipt")
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(tokens.primary),
+                        ).clicked() {
                             self.complete_sale(db);
                             self.is_tender_dialog_open = false;
                         }
@@ -304,7 +445,7 @@ impl PosScreen {
                 let company = db.get_company_profile().unwrap_or_default();
                 let preview = receipt_preview_text(v, &company, ThermalWidth::Mm80);
 
-                egui::Window::new(format!("Thermal Receipt: {}", v.voucher_number))
+                egui::Window::new(format!("Receipt Preview: {}", v.voucher_number))
                     .collapsible(false)
                     .resizable(true)
                     .default_size([440.0, 500.0])
@@ -428,7 +569,7 @@ impl PosScreen {
             timeout_ms: 300,
         });
 
-        // Try reading serial port, or fallback to simulated scale reading (1.250 kg)
+        // Try reading serial port, or fallback to simulated scale reading (1.500 kg)
         let weight = match reader.read_weight() {
             Ok(w) => w,
             Err(_) => ScaleReader::read_mock_weight(dec!(1.500)),

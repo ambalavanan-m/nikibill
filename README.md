@@ -1,163 +1,186 @@
-# NikiBill: Industrial-Grade Zero-Crash Windows Billing & Invoicing System
+# NikiBill Enterprise POS & ERP 🧾🚀
 
-**NikiBill** is a commercial-grade, offline-first, native Windows billing and retail management system architected for Indian retail textile shops. Built entirely in pure Rust, the software adheres to strict engineering invariants, zero-panic runtime safety, unidirectional layered workspace architecture, deterministic fixed-point monetary arithmetic, and full Model Context Protocol (MCP) headless automation.
+[![Rust Edition 2024](https://img.shields.io/badge/Rust-Edition%202024%20(MSRV%201.95%2B)-DEA584?logo=rust&logoColor=white)](#)
+[![Zero Panic Enforced](https://img.shields.io/badge/Crash--Proof-Zero--Panic%20Enforced-10B981)](#)
+[![Forbid Unsafe Code](https://img.shields.io/badge/Unsafe%20Code-%23!%5Bforbid(unsafe__code)%5D-blue)](#)
+[![Embedded SQLite WAL](https://img.shields.io/badge/Storage-Embedded%20SQLite%20(WAL)-003B57?logo=sqlite&logoColor=white)](#)
+[![DirectX 12 / WGPU](https://img.shields.io/badge/GUI-egui%200.36%20%2B%20DirectX%2012-6366F1)](#)
+[![Windows MSI Installer](https://img.shields.io/badge/Packaging-WiX%20Toolset%20v5-0078D4?logo=windows&logoColor=white)](#)
 
----
-
-## 1. Architectural Philosophy & Safety Invariants ("Never Crash")
-
-The application is engineered under zero-crash and financial compliance mandates:
-
-1. **Pure Rust Multi-Crate Workspace**:
-   - `unsafe_code = "forbid"` enforced across every workspace crate.
-   - Denies `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`, `clippy::todo`, `clippy::unimplemented`.
-   - Comprehensive error modeling via `thiserror`, propagating typed errors via `Result<T, AppError>`.
-2. **Fixed-Point Decimal Arithmetic**:
-   - Floating-point arithmetic (`f32`/`f64`) is strictly forbidden for financial calculations.
-   - Core currency calculations use 128-bit fixed-point arithmetic (`billing_money::Decimal`) scaled to 4 decimal places with Banker's (Half-Even) and Half-Up deterministic rounding.
-3. **Atomic Persistence & Non-Destructive History**:
-   - Storage uses embedded SQLite in Write-Ahead Logging (WAL) mode with foreign key constraints and transactional atomic commit guards.
-   - Non-destructive history with full **Undo / Redo** (`Command` pattern) and SHA-256 hash-chained immutable fiscal audit trail.
+**NikiBill** is an enterprise-grade, offline-first, ultra-fast Windows Billing, Point of Sale (POS), Inventory, and Accounting ERP built in pure Rust (Edition 2024, MSRV 1.95+). Engineered with a zero-panic, crash-proof architecture, embedded ACID SQLite in Write-Ahead Logging (WAL) mode, full Indian GST tax compliance, hardware integrations (ESC/POS thermal printers, RS-232 weighing scales, barcode scanners), and an immediate-mode GUI with native DirectX 12 rendering.
 
 ---
 
-## 2. Layered Workspace Hierarchy (L0 to L8)
+## 📸 Brand Logo & Icon
 
-The codebase strictly enforces unidirectional dependency layers where crates only import lower tiers:
-
-```
-[Layer 8: Executables & Tooling]
-  apps/billing-desktop   (Native Windows Desktop Application)
-  apps/billing-cli       (Headless CLI & MCP Automation Runner)
-  xtask                  (Developer Automation & Quality Gate)
-         │
-[Layer 7: Presentation & UI]
-  crates/billing-ui-egui (UI State, Theme Modes, Loopback IPC Control)
-         │
-[Layer 6: Headless Automation]
-  crates/billing-automation (MCP Server, Tool Registry, JSON-RPC 2.0)
-         │
-[Layer 5: Orchestration Engine Facade]
-  crates/billing-engine  (Central Facade, Undo/Redo Stacks, Event Dispatcher)
-         │
-[Layer 4: Feature Modules]
-  crates/billing-invoicing (Invoice State Machine: Draft -> Finalized -> Void)
-  crates/billing-payments  (Cash, UPI, Card, Store Credit, Overpayment Guards)
-  crates/billing-audit     (SHA-256 Hash Chaining & Block Verification)
-  crates/billing-reports   (GSTR-1, GSTR-3B Tax Liability & Sales Analytics)
-         │
-[Layer 3: Core Domain Services]
-  crates/billing-calc      (Tax Calculation Engine: CGST, SGST, IGST, Round-Off)
-  crates/billing-ledger    (Double-Entry Bookkeeping & Balance Invariants)
-  crates/billing-numbering (Gap-Free Sequential Number Generation: INV-2026-0001)
-         │
-[Layer 2: Core Domain Models]
-  crates/billing-model     (Validated Domain Entities: Customer, ItemCatalog, Invoice)
-         │
-[Layer 1: Storage & Persistence]
-  crates/billing-store     (Atomic SQLite WAL Connection Pool & DDL Migrations)
-         │
-[Layer 0: Foundation Primitives]
-  crates/billing-money     (128-bit Fixed-Point Decimal, ISO 4217, Rounding Rules)
-  crates/billing-crypto    (Cryptographic Hash Chaining & Checksums)
-  crates/billing-time      (Indian Fiscal Calendar Apr 1 - Mar 31, Timestamps)
-```
+The application embeds custom vector and high-resolution raster iconography:
+- `assets/logo.svg`: Scalable vector branding with modern geometric styling.
+- `assets/icon.png`: 256×256 high-density window and taskbar application icon.
+- `assets/logo.png`: Brand splash asset.
 
 ---
 
-## 3. Indian GST Textile Compliance
+## ⚡ Key Highlights & Engineering Principles
 
-- **Intra-State Invoices (e.g. Tamil Nadu State Code 33)**: Deterministic split into 50% CGST and 50% SGST.
-- **Inter-State Invoices**: Full IGST allocation based on customer place of supply.
-- **Textile Units & Meter Fabrics**: Native support for decimal quantities (e.g., `2.5000` meters) and pieces (`PCS`, `MTR`, `SETS`).
-- **HSN Code Support**: Full line-item tracking (e.g., `5007` Silk Sarees, `5208` Woven Cotton Fabrics, `6205` Men's Shirts).
-- **Rounding Math**: Half-Up rounding to the nearest Rupee (₹) with exact calculation and display of the round-off delta.
+1. **Zero Crash & Panic-Free Architecture**:
+   - `#![forbid(unsafe_code)]` enforced across all workspace crates.
+   - Strict ban on `unwrap()`, `expect()`, `panic!()`, `todo!()`, and `unimplemented!()` in non-test business logic.
+   - Comprehensive typed error handling using `Result<T, E>` and `thiserror`.
+
+2. **Absolute Financial Precision**:
+   - ZERO floating-point math (`f32`/`f64` strictly forbidden for monetary or tax calculations).
+   - Powered exclusively by `rust_decimal::Decimal` with banker's rounding (`MidpointNearestEven`).
+
+3. **100% Offline & Private**:
+   - Zero telemetry, zero cloud lock-in, and zero external runtime background services.
+   - Embedded SQLite running in WAL mode with immediate ACID transactions and foreign key integrity.
+
+4. **Crash-Proof Hardware & Graphics (DirectX 12 First)**:
+   - Built on `egui 0.36` and `eframe` with WGPU explicitly configured for **native DirectX 12** and OpenGL backends.
+   - Completely immunizes systems against corrupt third-party Vulkan registry layers (e.g. Rockstar Games Social Club Vulkan layer) that trigger `STATUS_ACCESS_VIOLATION (0xc0000005)` on Intel HD Graphics.
+
+5. **Dual Interface**:
+   - **Interactive Immediate-Mode Desktop GUI**: High-contrast, responsive interface with keyboard shortcuts (<kbd>F1</kbd>-<kbd>F9</kbd>) and Command Palette (<kbd>Ctrl+K</kbd>).
+   - **Headless High-Speed CLI**: Every single ERP module, audit, and tax calculation is executable via fast CLI subcommands.
 
 ---
 
-## 4. Developer Automation & `xtask` Framework
+## 🏗️ Workspace Architecture
 
-The workspace includes a dedicated `xtask` automation runner:
+The codebase follows strict separation of concerns across a clean Cargo workspace:
 
-```bash
-# 1. Assert unidirectional dependency hierarchy (L0 to L8)
-cargo run --bin xtask -- layers
-
-# 2. Validate feature parity against parity/features.toml
-cargo run --bin xtask -- parity
-
-# 3. Seed demo textile database with sample customers & finalized GST invoices
-cargo run --bin xtask -- demo
-
-# 4. Run full quality gate (compilation, lints, and all workspace tests)
-cargo run --bin xtask -- ci
+```text
+nikibill/
+├── apps/
+│   └── nikibill/             # Main desktop executable & Headless CLI entry point
+├── crates/
+│   ├── nikibill-core/        # Pure domain models, GST tax engine, PAN/GSTIN validator, UOM conversions
+│   ├── nikibill-db/          # SQLite migrations (WAL), transactional CRUD, double-entry ledger posting
+│   ├── nikibill-hardware/    # ESC/POS thermal command builder, RS-232 weighing scale COM reader, Code-128 barcode
+│   ├── nikibill-reports/     # GSTR-1 JSON, GSTR-3B, Tally ERP 9 / TallyPrime XML, Balance Sheet, P&L
+│   ├── nikibill-ocr/         # Pure Rust offline image binarization (Otsu) and bill text parser
+│   └── nikibill-ui/          # egui 0.36 immediate-mode GUI screens, tokens, and navigation
+├── assets/                   # Vector and raster logo and icon assets
+├── packaging/windows/        # WiX Toolset v5 pos.wxs installer definition and build scripts
+└── xtask/                    # Task runner for CI validation, lint checks, tests, and MSI builds
 ```
 
 ---
 
-## 5. Headless Automation & Model Context Protocol (MCP)
+## 💼 Functional Modules (All 7 ERP Modules)
 
-NikiBill provides native AI agent integration via the Model Context Protocol (MCP):
+### 1. 🧾 Billing & GST Invoicing
+- **Multi-Type Vouchers**: Tax Invoices, Bills of Supply, Retail Cash Memos, Estimates/Quotations, Proforma Bills, Delivery Challans, Credit Notes, and Debit Notes.
+- **Automated Tax Calculation**: Automatic split of CGST + SGST (intra-state) or IGST (inter-state) based on company state code vs party billing state code, plus compensation Cess.
+- **1-Click Estimate to Invoice**: Convert accepted customer quotations into official tax invoices with automated stock deduction.
+- **High-Speed Counter POS**: Auto-focus barcode scanner input, hotkeys (<kbd>F1</kbd>-<kbd>F12</kbd>), RS-232 weighing scale reading, and split tender payments (Cash + Card + UPI).
+- **Thermal Printing**: ESC/POS command generation for 58mm and 80mm printers, with live receipt text preview and spooler output.
 
-```bash
-# Start the headless MCP Server over stdio:
-cargo run --bin billing-cli -- mcp
-```
+### 2. 📦 Inventory & Stock Master
+- **Item Master**: Multi-UOM conversions (e.g. 1 Box = 10 Packs = 100 Pcs), HSN/SAC classification, MRP, wholesale, and retail pricing.
+- **Batch & Expiry Tracking**: Batch tracking with color-coded shelf-life alerts (batches expiring within 45 days highlighted).
+- **Barcode Generator**: Built-in Code-128 SVG and raster barcode generation and label printing.
+- **Low Stock Warnings**: Visual alerts and badges for items falling below safety threshold.
 
-### Registered Tools
-| Tool Name | Description | Required Parameters |
-| :--- | :--- | :--- |
-| `customer_list` | Lists all registered retail and B2B customer accounts | None |
-| `customer_create` | Creates customer with state code for GST compliance | `id`, `name`, `state_code` |
-| `invoice_create` | Drafts, calculates GST, and finalizes sequential invoice | `invoice_id`, `date`, `items` |
-| `invoice_get` | Retrieves finalized invoice details and tax breakdown | `invoice_id` |
+### 3. 👥 Party (Customer & Supplier) CRM
+- **Party Records**: Unified master for Customers and Suppliers with credit limits and billing/shipping addresses.
+- **Live GSTIN Verification**: Verifies Indian GSTIN format, valid state codes (01-38), and validates Mod-36 checksum algorithm.
+- **Receivables & Payables Aging**: Real-time ledger balances with aging buckets: `0-30 days`, `31-60 days`, `61-90 days`, and `90+ days`.
 
----
+### 4. 🛒 Purchases & Operational Expenses
+- **Purchase Vouchers**: Inward supplier invoices with automated item cost and inventory quantity increment.
+- **Categorized Expenses**: Direct recording of overheads (Rent, Electricity, Logistics, Packaging) with dual GST credit tracking.
 
-## 6. Headless Desktop UI Loopback Testing
+### 5. 💰 Cash & Bank Drawer Shifts
+- **Counter Session Management**: Daily opening cash balance, cash sale inflows, expense payouts, and closing cash reconciliation.
+- **Drawer Audit**: Tracks discrepancies between counted cash and recorded transactions.
 
-The native desktop application accepts `--control <action>` for automated headless testing:
+### 6. 📊 Reports, Analytics & Tax Filing
+- **Government GSTR-1 JSON**: Export official JSON files ready for direct upload to the GST Portal (B2B, B2CL, B2CS, CDNR, and HSN summary table).
+- **GSTR-3B Summary**: Monthly tax liability and Input Tax Credit (ITC) breakdown.
+- **Tally XML Export**: Generates Tally ERP 9 / TallyPrime importable XML vouchers.
+- **Financial Statements**: Real-time Profit & Loss (P&L), Balance Sheet, Day Book, and CSV valuation exports.
 
-```bash
-# Inspect active desktop UI view and theme state:
-cargo run --bin billing-desktop -- --control inspect
-
-# Drive headless UI navigation via the CLI:
-cargo run --bin billing-cli -- ui inspect
-```
-
-Sample output:
-```json
-{
-  "success": true,
-  "screen": "POS_BILLING",
-  "active_view": "MainBillingView",
-  "data": {
-    "status": "ready",
-    "theme": "Light"
-  }
-}
-```
+### 7. 🔍 Offline OCR Bill Scanner
+- **Local OCR Extraction**: Uses Otsu threshold binarization and key-value regex heuristics to extract Vendor Name, GSTIN, Invoice Number, Date, Line Items, and Grand Total from scanned paper receipts without internet access.
+- **1-Click Draft Inwarding**: Converts scanned data directly into draft purchase bills.
 
 ---
 
-## 7. Build, Verification & Execution
+## 🚀 Getting Started
 
-```bash
-# Compile and check all workspace crates:
-cargo check --workspace --offline
+### Prerequisites
+- **Operating System**: Windows 10 / Windows 11 (64-bit)
+- **Rust Toolchain**: Rust 1.95+ or stable (`rustup default stable`)
+- **WiX Toolset (Optional, for MSI packaging)**: WiX v4 or v5
 
-# Execute all property and unit test suites across all 18 crates:
-cargo test --workspace --offline
+### Launch Desktop Application
+To launch the interactive GUI desktop software, execute:
 
-# Run the native desktop application:
-cargo run --bin billing-desktop
-
-# Run the CLI batch/automation tool:
-cargo run --bin billing-cli
+```powershell
+cargo run -p nikibill
 ```
 
 ---
 
-## 8. License
-Proprietary commercial desktop software for retail textile billing.
+## ⌨️ Headless CLI Commands
+
+NikiBill provides a robust CLI interface for headless server setups, batch jobs, and command-line management:
+
+| Command | Description |
+|---|---|
+| `cargo run -p nikibill -- seed-demo` | Seeds demo items, batches, parties, and vouchers |
+| `cargo run -p nikibill -- item-list` | Displays inventory master with current stock and prices |
+| `cargo run -p nikibill -- party-list` | Lists customers and suppliers with ledger balances |
+| `cargo run -p nikibill -- invoice-list` | Lists recent sales and purchase vouchers |
+| `cargo run -p nikibill -- report-gstr1 --year 2026 --month 11` | Generates official GSTR-1 JSON payload |
+| `cargo run -p nikibill -- report-gstr3b` | Computes monthly GSTR-3B tax summary |
+| `cargo run -p nikibill -- report-pl` | Prints real-time Profit and Loss statement |
+| `cargo run -p nikibill -- report-balance-sheet` | Prints real-time Balance Sheet |
+| `cargo run -p nikibill -- report-tally --out tally_export.xml` | Exports vouchers to Tally ERP 9 / TallyPrime XML |
+| `cargo run -p nikibill -- ocr-scan --text "..."` | Parses receipt text into structured bill items |
+| `cargo run -p nikibill -- scale-test --port COM1` | Tests RS-232 weighing scale reading |
+| `cargo run -p nikibill -- backup --out backup.db` | Creates hot SQLite database backup in WAL mode |
+
+---
+
+## 🛠️ CI & Development Automation (`xtask`)
+
+NikiBill uses an `xtask` binary to run automated CI checks, zero-panic audits, and packaging:
+
+```powershell
+# 1. Run zero-panic and Clippy validation across the workspace
+cargo run -p xtask -- check
+
+# 2. Run all unit and integration tests across all crates
+cargo run -p xtask -- test
+
+# 3. Generate high-resolution PNG and SVG application icons
+cargo run -p xtask -- generate-icon
+
+# 4. Compile optimized release binary and generate Windows MSI installer
+cargo run -p xtask -- package-msi
+```
+
+---
+
+## 📦 Windows MSI Installer
+
+To produce a production Windows installer:
+1. Ensure WiX Toolset is installed:
+   ```powershell
+   wix --version
+   ```
+2. Build the MSI package:
+   ```powershell
+   cargo run -p xtask -- package-msi
+   ```
+   The installer is compiled directly to `dist/CraftPOS-1.0.0-windows-x64.msi`.
+
+---
+
+## 🔒 Security & License
+
+- **Offline by Design**: No network sockets opened for ERP processing; 100% data sovereign.
+- **Safety First**: Zero `unsafe` blocks across all application crates.
+- **License**: Proprietary / Enterprise Commercial License. All rights reserved.

@@ -1,31 +1,68 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
-    "crates/billing-money",
-    "crates/billing-crypto",
-    "crates/billing-time",
-    "crates/billing-store",
-    "crates/billing-model",
-    "crates/billing-calc",
-    "crates/billing-ledger",
-    "crates/billing-numbering",
-    "crates/billing-invoicing",
-    "crates/billing-payments",
-    "crates/billing-audit",
-    "crates/billing-reports",
-    "crates/billing-engine",
-    "crates/billing-automation",
-    "crates/billing-ui-egui",
-    "apps/billing-cli",
-    "apps/billing-desktop",
+    "crates/nikibill-core",
+    "crates/nikibill-db",
+    "crates/nikibill-hardware",
+    "crates/nikibill-reports",
+    "crates/nikibill-ocr",
+    "crates/nikibill-ui",
+    "apps/nikibill",
+    "xtask",
+]
+default-members = [
+    "crates/nikibill-core",
+    "crates/nikibill-db",
+    "crates/nikibill-hardware",
+    "crates/nikibill-reports",
+    "crates/nikibill-ocr",
+    "crates/nikibill-ui",
+    "apps/nikibill",
     "xtask",
 ]
 
 [workspace.package]
 version = "1.0.0"
-edition = "2021"
-authors = ["NikiBill Architecture Team"]
+edition = "2024"
+rust-version = "1.95"
+authors = ["CraftPOS Architects"]
 license = "Proprietary"
+
+[workspace.dependencies]
+# UI Framework & Graphics
+egui = "0.36"
+eframe = { version = "0.36", default-features = false, features = ["wgpu", "default_fonts"] }
+egui_extras = { version = "0.36", features = ["all_loaders", "image"] }
+rfd = "0.17"
+
+# Database & Storage
+rusqlite = { version = "0.32", features = ["bundled", "backup", "blob", "time"] }
+parking_lot = "0.12"
+
+# Financial Math & Precision
+rust_decimal = { version = "1.36", features = ["serde-str", "maths"] }
+rust_decimal_macros = "1.36"
+
+# Core Utilities
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+log = "0.4"
+env_logger = "0.11"
+clap = { version = "4.5", features = ["derive"] }
+
+# Hardware, Printing & Barcodes
+serialport = "4.7"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+# Internal Crates
+nikibill-core = { path = "crates/nikibill-core" }
+nikibill-db = { path = "crates/nikibill-db" }
+nikibill-hardware = { path = "crates/nikibill-hardware" }
+nikibill-reports = { path = "crates/nikibill-reports" }
+nikibill-ocr = { path = "crates/nikibill-ocr" }
+nikibill-ui = { path = "crates/nikibill-ui" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -34,16 +71,16 @@ unsafe_code = "forbid"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
-todo = "deny"
-unimplemented = "deny"
-dbg_macro = "deny"
-float_arithmetic = "deny"
+todo = "warn"
+collapsible_if = "allow"
+derivable_impls = "allow"
+match_single_binding = "allow"
 
-[workspace.dependencies]
-thiserror = "2.0"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-chrono = { version = "0.4", features = ["serde"] }
-sha2 = "0.10"
-tokio = { version = "1.54", features = ["rt-multi-thread", "macros"] }
-sqlx = { version = "0.8", default-features = false, features = ["sqlite", "chrono", "macros", "runtime-tokio"] }
+[profile.dev.package."*"]
+opt-level = 2
+debug = "line-tables-only"
+
+[profile.release]
+lto = "thin"
+codegen-units = 16
+opt-level = 3

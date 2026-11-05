@@ -1,0 +1,29 @@
+[package]
+name = "nikibill"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+nikibill-core.workspace = true
+nikibill-db.workspace = true
+nikibill-hardware.workspace = true
+nikibill-reports.workspace = true
+nikibill-ocr.workspace = true
+nikibill-ui.workspace = true
+image.workspace = true
+eframe.workspace = true
+egui.workspace = true
+clap.workspace = true
+log.workspace = true
+env_logger.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
+
+[lints]
+workspace = true

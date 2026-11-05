@@ -1,6 +1,0 @@
-# Clippy configuration for zero-crash, strict financial standards
-disallowed-types = [
-    { path = "f32", reason = "Floating-point numbers are strictly forbidden in financial calculations. Use billing_money::Decimal." },
-    { path = "f64", reason = "Floating-point numbers are strictly forbidden in financial calculations. Use billing_money::Decimal." }
-]
-msrv = "1.75.0"

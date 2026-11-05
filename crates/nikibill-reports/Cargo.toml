@@ -1,0 +1,20 @@
+[package]
+name = "nikibill-reports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+nikibill-core.workspace = true
+nikibill-db.workspace = true
+rust_decimal.workspace = true
+rust_decimal_macros.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

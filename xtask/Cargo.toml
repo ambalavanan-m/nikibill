@@ -2,16 +2,12 @@
 name = "xtask"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
-license.workspace = true
 
 [dependencies]
-billing-store = { path = "../crates/billing-store" }
-billing-engine = { path = "../crates/billing-engine" }
-billing-automation = { path = "../crates/billing-automation" }
-serde.workspace = true
-serde_json.workspace = true
-tokio.workspace = true
+clap = { version = "4.5", features = ["derive"] }
+image.workspace = true
 
 [lints]
 workspace = true

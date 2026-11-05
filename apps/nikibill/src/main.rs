@@ -19,7 +19,8 @@ fn default_database_path() -> PathBuf {
 fn load_app_icon() -> Option<egui::IconData> {
     const ICON_BYTES: &[u8] = include_bytes!("../../../assets/icon.png");
     if let Ok(img) = image::load_from_memory(ICON_BYTES) {
-        let rgba_img = img.to_rgba8();
+        let resized = img.resize(64, 64, image::imageops::FilterType::Lanczos3);
+        let rgba_img = resized.to_rgba8();
         let (width, height) = rgba_img.dimensions();
         Some(egui::IconData {
             rgba: rgba_img.into_raw(),
@@ -62,11 +63,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Build viewport with custom icon
+    // Build viewport with custom icon - explicitly set visible & active to prevent Windows startup freeze
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1280.0, 820.0])
         .with_min_inner_size([1024.0, 700.0])
-        .with_title("NikiBill Enterprise - Billing, POS, Inventory & Accounting ERP");
+        .with_title("NikiBill Enterprise - Billing, POS, Inventory & Accounting ERP")
+        .with_visible(true)
+        .with_active(true);
 
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(icon);
@@ -79,20 +82,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(ref mut setup) = wgpu_options.wgpu_setup {
         setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12 | eframe::wgpu::Backends::GL;
+        setup.power_preference = eframe::wgpu::PowerPreference::HighPerformance;
     }
 
     let options = eframe::NativeOptions {
         viewport,
         wgpu_options,
+        centered: true,
         ..Default::default()
     };
 
     let app_db = db.clone();
-    let _ = eframe::run_native(
+    if let Err(e) = eframe::run_native(
         "NikiBill Enterprise",
         options,
-        Box::new(move |_cc| Ok(Box::new(CraftPosApp::new(app_db)))),
-    );
+        Box::new(move |cc| {
+            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            cc.egui_ctx.request_repaint();
+            Ok(Box::new(CraftPosApp::new(app_db)))
+        }),
+    ) {
+        eprintln!("❌ eframe::run_native returned an error: {e:?}");
+        log::error!("eframe::run_native returned an error: {e:?}");
+        return Err(Box::new(e));
+    }
 
     Ok(())
 }

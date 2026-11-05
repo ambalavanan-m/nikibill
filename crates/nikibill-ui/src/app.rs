@@ -63,11 +63,20 @@ impl CraftPosApp {
 }
 
 impl eframe::App for CraftPosApp {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         if !self.is_theme_applied {
             apply_enterprise_theme(&ctx);
             self.is_theme_applied = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            ctx.request_repaint();
         }
 
         // Global Hotkeys F1 - F9
@@ -99,7 +108,7 @@ impl eframe::App for CraftPosApp {
                 ui.label(
                     RichText::new("NikiBill Enterprise")
                         .size(19.0)
-                        .color(Color32::from_rgb(99, 102, 241))
+                        .color(Color32::from_rgb(16, 185, 129))
                         .strong(),
                 );
                 ui.label(RichText::new("v1.0 (2024)").size(11.0).color(Color32::GRAY));

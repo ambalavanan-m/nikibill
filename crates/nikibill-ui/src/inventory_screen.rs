@@ -8,7 +8,8 @@ use nikibill_core::*;
 use nikibill_db::Database;
 use nikibill_hardware::BarcodeGenerator;
 
-use crate::theme::{card_frame, status_badge, sunken_frame, ThemeTokens};
+use crate::icons::Icon;
+use crate::theme::{card_frame, kpi_metric_card, status_badge, sunken_frame, ThemeTokens};
 
 pub struct InventoryScreen {
     pub search_query: String,
@@ -64,8 +65,7 @@ impl Default for InventoryScreen {
 }
 
 impl InventoryScreen {
-    pub fn ui(&mut self, ui: &mut Ui, db: &Database) {
-        let tokens = ThemeTokens::default();
+    pub fn ui(&mut self, ui: &mut Ui, db: &Database, tokens: &ThemeTokens) {
         let items = db.list_items(&self.search_query).unwrap_or_default();
         let low_stocks = db.list_low_stock_items().unwrap_or_default();
 
@@ -75,11 +75,17 @@ impl InventoryScreen {
         ui.vertical(|ui| {
             // Header bar
             ui.horizontal(|ui| {
-                ui.heading(RichText::new("📦 Inventory & Stock Master").color(tokens.text_primary));
+                ui.label(
+                    RichText::new("Inventory & Stock Master")
+                        .size(15.0)
+                        .color(tokens.text_primary)
+                        .strong(),
+                );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(
                         egui::Button::new(
                             RichText::new("+ Add New Item")
+                                .size(11.5)
                                 .strong()
                                 .color(Color32::WHITE),
                         )
@@ -88,7 +94,15 @@ impl InventoryScreen {
                         self.is_add_dialog_open = true;
                     }
 
-                    if ui.button(RichText::new("🏷 Barcode Generator [Code-128]").color(tokens.accent_cyan)).clicked() {
+                    if ui.add(
+                        egui::Button::new(
+                            RichText::new("Barcode Generator [Code-128]")
+                                .size(11.5)
+                                .strong()
+                                .color(tokens.accent_cyan),
+                        )
+                        .fill(tokens.bg_card_secondary),
+                    ).clicked() {
                         self.is_barcode_dialog_open = true;
                     }
                 });
@@ -99,54 +113,69 @@ impl InventoryScreen {
             // KPI Summary Cards
             ui.columns(4, |cols| {
                 cols[0].vertical(|ui| {
-                    card_frame(&tokens).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new("Total SKU Items").size(11.0).color(tokens.text_muted));
-                        ui.label(RichText::new(format!("{}", items.len())).size(22.0).strong().color(tokens.text_primary));
-                    });
+                    kpi_metric_card(
+                        ui,
+                        tokens,
+                        Icon::Inventory,
+                        "Total SKU Items",
+                        &format!("{}", items.len()),
+                        tokens.accent_indigo,
+                    );
                 });
                 cols[1].vertical(|ui| {
-                    card_frame(&tokens).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new("Stock Valuation (Purchase)").size(11.0).color(tokens.text_muted));
-                        ui.label(RichText::new(format!("₹ {:.2}", total_stock_value)).size(22.0).strong().color(tokens.primary));
-                    });
+                    kpi_metric_card(
+                        ui,
+                        tokens,
+                        Icon::CashBank,
+                        "Stock Valuation (Cost)",
+                        &format!("₹ {:.2}", total_stock_value),
+                        tokens.primary,
+                    );
                 });
                 cols[2].vertical(|ui| {
-                    card_frame(&tokens).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new("Low Stock Warnings").size(11.0).color(tokens.text_muted));
-                        let color = if low_stocks.is_empty() { tokens.text_secondary } else { tokens.warning_amber };
-                        ui.label(RichText::new(format!("{}", low_stocks.len())).size(22.0).strong().color(color));
-                    });
+                    kpi_metric_card(
+                        ui,
+                        tokens,
+                        Icon::Alert,
+                        "Low Stock Warnings",
+                        &format!("{}", low_stocks.len()),
+                        if low_stocks.is_empty() { tokens.text_secondary } else { tokens.warning_amber },
+                    );
                 });
                 cols[3].vertical(|ui| {
-                    card_frame(&tokens).show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.label(RichText::new("Batch / Expiry Tracked").size(11.0).color(tokens.text_muted));
-                        ui.label(RichText::new(format!("{}", batch_tracked_count)).size(22.0).strong().color(tokens.accent_cyan));
-                    });
+                    kpi_metric_card(
+                        ui,
+                        tokens,
+                        Icon::Barcode,
+                        "Batches / Expiry Tracked",
+                        &format!("{}", batch_tracked_count),
+                        tokens.accent_cyan,
+                    );
                 });
             });
 
             ui.add_space(8.0);
 
             // Search Bar & Filter Card
-            card_frame(&tokens).show(ui, |ui| {
+            card_frame(tokens).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("🔍 Search Items:").strong().color(tokens.text_primary));
-                    ui.add_sized([260.0, 24.0], egui::TextEdit::singleline(&mut self.search_query).hint_text("Type name, SKU or barcode..."));
+                    ui.label(RichText::new("Search Items:").size(11.5).strong().color(tokens.text_primary));
+                    ui.add_sized(
+                        [260.0, 24.0],
+                        egui::TextEdit::singleline(&mut self.search_query)
+                            .hint_text("Search name, SKU, or barcode..."),
+                    );
 
                     if !self.search_query.is_empty() {
-                        if ui.button("✖ Clear").clicked() {
+                        if ui.button("Clear").clicked() {
                             self.search_query.clear();
                         }
                     }
 
                     if let Some(msg) = &self.status_message {
                         ui.separator();
-                        ui.label(RichText::new(msg).color(tokens.primary).strong());
+                        ui.label(RichText::new(msg).size(11.0).color(tokens.primary).strong());
                     }
                 });
             });
@@ -154,15 +183,21 @@ impl InventoryScreen {
             // Low Stock & Expiry Alert Badges
             if !low_stocks.is_empty() {
                 ui.add_space(4.0);
-                sunken_frame(&tokens).show(ui, |ui| {
+                sunken_frame(tokens).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(format!("⚠️ Low Stock Alert ({} Items):", low_stocks.len()))
+                            RichText::new(format!("Low Stock Alert ({} Items):", low_stocks.len()))
+                                .size(11.5)
                                 .color(tokens.warning_amber)
                                 .strong(),
                         );
                         for item in low_stocks.iter().take(4) {
-                            status_badge(ui, &format!("{} (Stock: {})", item.name, item.current_stock), tokens.danger_rose.linear_multiply(0.2), tokens.danger_rose);
+                            status_badge(
+                                ui,
+                                &format!("{} (Stock: {})", item.name, item.current_stock),
+                                tokens.danger_rose.linear_multiply(0.2),
+                                tokens.danger_rose,
+                            );
                         }
                     });
                 });
@@ -171,57 +206,60 @@ impl InventoryScreen {
             ui.add_space(8.0);
 
             // Item Master Table Card
-            card_frame(&tokens).show(ui, |ui| {
+            card_frame(tokens).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                egui::ScrollArea::vertical().max_height(ui.available_height() - 20.0).show(ui, |ui| {
-                    egui::Grid::new("inventory_grid")
-                        .striped(true)
-                        .min_col_width(70.0)
-                        .spacing(Vec2::new(12.0, 8.0))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new("SKU").strong().color(tokens.text_muted));
-                            ui.label(RichText::new("Barcode").strong().color(tokens.text_muted));
-                            ui.label(RichText::new("Item Name").strong().color(tokens.text_primary));
-                            ui.label(RichText::new("Category").strong().color(tokens.text_muted));
-                            ui.label(RichText::new("UOM").strong().color(tokens.text_muted));
-                            ui.label(RichText::new("Stock").strong().color(tokens.text_primary));
-                            ui.label(RichText::new("Purchase ₹").strong().color(tokens.text_secondary));
-                            ui.label(RichText::new("Retail ₹").strong().color(tokens.text_primary));
-                            ui.label(RichText::new("MRP ₹").strong().color(tokens.text_muted));
-                            ui.label(RichText::new("GST %").strong().color(tokens.text_muted));
-                            ui.label(RichText::new("Tracking").strong().color(tokens.text_muted));
-                            ui.end_row();
-
-                            for item in &items {
-                                ui.label(RichText::new(&item.sku).monospace().size(11.0).color(tokens.text_secondary));
-                                ui.label(RichText::new(&item.barcode).monospace().size(11.0).color(tokens.accent_cyan));
-                                ui.label(RichText::new(&item.name).strong());
-                                ui.label(RichText::new(&item.category).color(tokens.text_secondary));
-                                ui.label(&item.primary_uom);
-
-                                let (stock_bg, stock_fg) = if item.current_stock <= dec!(0) {
-                                    (tokens.danger_rose.linear_multiply(0.2), tokens.danger_rose)
-                                } else if item.current_stock <= item.min_stock_alert {
-                                    (tokens.warning_amber.linear_multiply(0.2), tokens.warning_amber)
-                                } else {
-                                    (tokens.primary.linear_multiply(0.2), tokens.primary)
-                                };
-                                status_badge(ui, &item.current_stock.to_string(), stock_bg, stock_fg);
-
-                                ui.label(format!("₹{:.2}", item.purchase_price));
-                                ui.label(RichText::new(format!("₹{:.2}", item.retail_price)).strong().color(tokens.primary));
-                                ui.label(format!("₹{:.2}", item.mrp));
-                                ui.label(format!("{}%", item.tax_rate_pct));
-
-                                if item.track_batches {
-                                    status_badge(ui, "Batch", tokens.accent_indigo.linear_multiply(0.2), tokens.accent_indigo);
-                                } else {
-                                    ui.label(RichText::new("Standard").color(tokens.text_muted));
-                                }
+                egui::ScrollArea::vertical()
+                    .id_salt("inventory_grid_scroll")
+                    .max_height(ui.available_height() - 20.0)
+                    .show(ui, |ui| {
+                        egui::Grid::new("inventory_grid")
+                            .striped(true)
+                            .min_col_width(70.0)
+                            .spacing(Vec2::new(14.0, 9.0))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new("SKU").strong().color(tokens.text_muted));
+                                ui.label(RichText::new("Barcode").strong().color(tokens.text_muted));
+                                ui.label(RichText::new("Item Name").strong().color(tokens.text_primary));
+                                ui.label(RichText::new("Category").strong().color(tokens.text_muted));
+                                ui.label(RichText::new("UOM").strong().color(tokens.text_muted));
+                                ui.label(RichText::new("Stock Level").strong().color(tokens.text_primary));
+                                ui.label(RichText::new("Purchase ₹").strong().color(tokens.text_secondary));
+                                ui.label(RichText::new("Retail ₹").strong().color(tokens.text_primary));
+                                ui.label(RichText::new("MRP ₹").strong().color(tokens.text_muted));
+                                ui.label(RichText::new("GST %").strong().color(tokens.text_muted));
+                                ui.label(RichText::new("Tracking").strong().color(tokens.text_muted));
                                 ui.end_row();
-                            }
-                        });
-                });
+
+                                for item in &items {
+                                    ui.label(RichText::new(&item.sku).monospace().size(11.5).color(tokens.text_secondary));
+                                    ui.label(RichText::new(&item.barcode).monospace().size(11.5).color(tokens.accent_cyan));
+                                    ui.label(RichText::new(&item.name).strong().color(tokens.text_primary));
+                                    ui.label(RichText::new(&item.category).color(tokens.text_secondary));
+                                    ui.label(RichText::new(&item.primary_uom).color(tokens.text_secondary));
+
+                                    let (stock_bg, stock_fg) = if item.current_stock <= dec!(0) {
+                                        (tokens.danger_rose.linear_multiply(0.2), tokens.danger_rose)
+                                    } else if item.current_stock <= item.min_stock_alert {
+                                        (tokens.warning_amber.linear_multiply(0.2), tokens.warning_amber)
+                                    } else {
+                                        (tokens.primary.linear_multiply(0.2), tokens.primary)
+                                    };
+                                    status_badge(ui, &format!("{} {}", item.current_stock, item.primary_uom), stock_bg, stock_fg);
+
+                                    ui.label(RichText::new(format!("₹{:.2}", item.purchase_price)).color(tokens.text_secondary));
+                                    ui.label(RichText::new(format!("₹{:.2}", item.retail_price)).strong().color(tokens.primary));
+                                    ui.label(RichText::new(format!("₹{:.2}", item.mrp)).color(tokens.text_muted));
+                                    ui.label(RichText::new(format!("{}%", item.tax_rate_pct)).color(tokens.text_muted));
+
+                                    if item.track_batches {
+                                        status_badge(ui, "Batch", tokens.accent_indigo.linear_multiply(0.2), tokens.accent_indigo);
+                                    } else {
+                                        ui.label(RichText::new("Standard").color(tokens.text_muted));
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    });
             });
         });
 
@@ -230,7 +268,7 @@ impl InventoryScreen {
             egui::Window::new("Add Item Master")
                 .collapsible(false)
                 .resizable(false)
-                .default_size([460.0, 500.0])
+                .default_size([480.0, 520.0])
                 .show(ui.ctx(), |ui| {
                     ui.label(RichText::new("Item Identity").strong().color(tokens.primary));
                     ui.horizontal(|ui| {
@@ -284,7 +322,8 @@ impl InventoryScreen {
                     ui.horizontal(|ui| {
                         if ui.add(
                             egui::Button::new(
-                                RichText::new("💾 Save Item Master")
+                                RichText::new("Save Item Master")
+                                    .size(11.5)
                                     .strong()
                                     .color(Color32::WHITE),
                             )
@@ -337,13 +376,13 @@ impl InventoryScreen {
             egui::Window::new("Code-128 Barcode Generator")
                 .collapsible(false)
                 .resizable(false)
-                .default_size([420.0, 320.0])
+                .default_size([440.0, 340.0])
                 .show(ui.ctx(), |ui| {
-                    ui.label(RichText::new("Enter product barcode / SKU to encode:").strong());
+                    ui.label(RichText::new("Enter product barcode / SKU to encode:").strong().color(tokens.text_primary));
                     ui.text_edit_singleline(&mut self.barcode_preview_code);
 
                     if ui.add(
-                        egui::Button::new(RichText::new("⚡ Generate Code-128 Pattern").strong().color(Color32::WHITE))
+                        egui::Button::new(RichText::new("Generate Code-128 Pattern").size(11.5).strong().color(Color32::WHITE))
                             .fill(tokens.primary),
                     ).clicked() {
                         if let Ok(bits) = BarcodeGenerator::encode_code128_b(&self.barcode_preview_code) {
@@ -353,14 +392,14 @@ impl InventoryScreen {
 
                     if let Some(bits) = &self.barcode_preview_bits {
                         ui.separator();
-                        ui.label(RichText::new("Code-128 Binary Pattern:").strong().color(tokens.text_primary));
-                        sunken_frame(&tokens).show(ui, |ui| {
-                            ui.label(RichText::new(bits).monospace().size(11.0).color(tokens.accent_cyan));
+                        ui.label(RichText::new("Code-128 Binary Pattern:").size(11.5).strong().color(tokens.text_primary));
+                        sunken_frame(tokens).show(ui, |ui| {
+                            ui.label(RichText::new(bits).monospace().size(10.5).color(tokens.accent_cyan));
                         });
 
                         ui.separator();
                         if let Ok(svg) = BarcodeGenerator::generate_svg(&self.barcode_preview_code, 40, 2) {
-                            ui.label(RichText::new(format!("✅ SVG Vector Output: {} bytes", svg.len())).color(tokens.primary).strong());
+                            ui.label(RichText::new(format!("SVG Vector Output: {} bytes", svg.len())).size(11.0).color(tokens.primary).strong());
                         }
                     }
 

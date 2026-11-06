@@ -1,5 +1,7 @@
 use egui::{Color32, Key, RichText};
 
+use crate::icons::{render_icon, Icon};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NavigationTarget {
     PosCheckout,
@@ -47,26 +49,26 @@ impl CommandPalette {
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_TOP, [0.0, 80.0])
-            .default_size([460.0, 320.0])
+            .default_size([480.0, 340.0])
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("🔍").size(18.0));
-                    let edit = ui.add_sized([380.0, 28.0], egui::TextEdit::singleline(&mut self.query));
+                    render_icon(ui, Icon::Search, 15.0, Color32::from_rgb(175, 180, 205));
+                    let edit = ui.add_sized([400.0, 26.0], egui::TextEdit::singleline(&mut self.query).hint_text("Search ERP module or action..."));
                     edit.request_focus();
                 });
 
                 ui.separator();
 
                 let commands = [
-                    ("POS Checkout [F1]", "Fast counter checkout and barcode scanning", NavigationTarget::PosCheckout),
-                    ("Invoices & Billing [F2]", "Sales invoices, estimates, credit/debit notes", NavigationTarget::Billing),
-                    ("Inventory & Stock [F3]", "Items master, low-stock alerts, batches, barcode generator", NavigationTarget::Inventory),
-                    ("Parties & CRM [F4]", "Customer & supplier ledger, GSTIN verification, aging", NavigationTarget::Parties),
-                    ("Purchases & Expenses [F5]", "Supplier purchase bills and operating expenses", NavigationTarget::Purchases),
-                    ("Cash & Bank Shift [F6]", "Daily cash drawer shift reconciliation", NavigationTarget::CashBank),
+                    ("POS Checkout [F1]", "Fast counter checkout, barcode scan & split tender", NavigationTarget::PosCheckout),
+                    ("Invoices & Billing [F2]", "Sales invoices, estimates, credit/debit notes directory", NavigationTarget::Billing),
+                    ("Inventory & Stock Master [F3]", "Items master, low-stock alerts, batches, barcode generator", NavigationTarget::Inventory),
+                    ("Parties & CRM [F4]", "Customer & supplier ledger, GSTIN verification, aging analysis", NavigationTarget::Parties),
+                    ("Purchases & Expenses [F5]", "Supplier purchase bills and operating overheads", NavigationTarget::Purchases),
+                    ("Cash & Bank Shift [F6]", "Daily cash drawer shift reconciliation & drawer count", NavigationTarget::CashBank),
                     ("Reports & Taxes [F7]", "P&L, Balance Sheet, Day Book, GSTR-1 JSON, Tally XML", NavigationTarget::Reports),
                     ("OCR Bill Scanner [F8]", "Offline scan receipts and convert to draft purchase bills", NavigationTarget::Ocr),
-                    ("Settings & Backup [F9]", "Company profile, GSTIN, scale COM port, DB backup", NavigationTarget::Settings),
+                    ("Settings & Hardware [F9]", "Company profile, GSTIN, scale COM port, DB backup", NavigationTarget::Settings),
                 ];
 
                 let q = self.query.to_lowercase();
@@ -75,18 +77,24 @@ impl CommandPalette {
                     .filter(|(title, desc, _)| title.to_lowercase().contains(&q) || desc.to_lowercase().contains(&q))
                     .collect();
 
-                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                    for (title, desc, target) in filtered {
-                        let btn = ui.button(
-                            RichText::new(format!("{} - {}", title, desc))
-                                .color(Color32::from_rgb(248, 250, 252)),
-                        );
-                        if btn.clicked() {
-                            chosen = Some(*target);
-                            self.is_open = false;
+                egui::ScrollArea::vertical()
+                    .id_salt("command_palette_scroll")
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        for (title, desc, target) in filtered {
+                            let btn = ui.add_sized(
+                                [ui.available_width(), 32.0],
+                                egui::Button::new(
+                                    RichText::new(format!("{} - {}", title, desc))
+                                        .color(Color32::from_rgb(248, 250, 252)),
+                                ),
+                            );
+                            if btn.clicked() {
+                                chosen = Some(*target);
+                                self.is_open = false;
+                            }
                         }
-                    }
-                });
+                    });
 
                 if ui.input(|i| i.key_pressed(Key::Escape)) {
                     self.is_open = false;

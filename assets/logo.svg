@@ -1,78 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
   <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0F172A" />
-      <stop offset="50%" stop-color="#1E293B" />
-      <stop offset="100%" stop-color="#0F172A" />
+    <linearGradient id="nb-bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E40AF" />
+      <stop offset="55%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#38BDF8" />
     </linearGradient>
-    <linearGradient id="primaryGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#10B981" />
-      <stop offset="100%" stop-color="#06B6D4" />
+    <linearGradient id="nb-diag" x1="36" y1="32" x2="92" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#DBEAFE" stop-opacity="0.9" />
     </linearGradient>
-    <linearGradient id="accentGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#3B82F6" />
-      <stop offset="100%" stop-color="#8B5CF6" />
-    </linearGradient>
-    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="12" result="blur" />
-      <feComposite in="SourceGraphic" in2="blur" operator="over" />
-    </filter>
   </defs>
-
-  <!-- Base Rounded Squircle -->
-  <rect x="16" y="16" width="480" height="480" rx="96" fill="url(#bgGrad)" stroke="url(#primaryGrad)" stroke-width="8" />
-
-  <!-- Subtle Inner Grid / Ledger Lines -->
-  <g opacity="0.08" stroke="#FFFFFF" stroke-width="2">
-    <line x1="80" y1="140" x2="432" y2="140" />
-    <line x1="80" y1="200" x2="432" y2="200" />
-    <line x1="80" y1="260" x2="432" y2="260" />
-    <line x1="80" y1="320" x2="432" y2="320" />
-    <line x1="80" y1="380" x2="432" y2="380" />
-  </g>
-
-  <!-- Glowing Aura -->
-  <circle cx="256" cy="240" r="140" fill="#10B981" opacity="0.15" filter="url(#glow)" />
-
-  <!-- Bill Document Background Silhouette -->
-  <path d="M 140 100 L 330 100 L 372 142 L 372 380 Q 372 392 360 392 L 152 392 Q 140 392 140 380 Z" fill="#1E293B" stroke="url(#primaryGrad)" stroke-width="4" opacity="0.6" />
-  <path d="M 330 100 L 330 142 L 372 142 Z" fill="#10B981" opacity="0.8" />
-
-  <!-- The Bold Geometric 'N' & Billing Ribbon -->
-  <!-- Left Pillar of N -->
-  <path d="M 176 340 L 176 170 Q 176 156 190 156 L 206 156 Q 220 156 220 170 L 220 340 Q 220 354 206 354 L 190 354 Q 176 354 176 340 Z" fill="url(#primaryGrad)" filter="url(#glow)" />
-
-  <!-- Diagonal of N (Dynamic Energy Ribbon) -->
-  <path d="M 204 162 L 308 328 Q 316 340 328 340 L 336 340 L 308 354 L 204 186 Z" fill="url(#primaryGrad)" />
-  <polygon points="206,162 232,162 336,328 310,328" fill="url(#primaryGrad)" />
-
-  <!-- Right Pillar of N -->
-  <path d="M 292 340 L 292 170 Q 292 156 306 156 L 322 156 Q 336 156 336 170 L 336 340 Q 336 354 322 354 L 306 354 Q 292 354 292 340 Z" fill="url(#accentGrad)" />
-
-  <!-- Indian Rupee Badge ₹ on the Right -->
-  <circle cx="360" cy="180" r="42" fill="#10B981" />
-  <circle cx="360" cy="180" r="38" fill="#0F172A" />
-  <text x="360" y="194" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="900" fill="#10B981" text-anchor="middle">₹</text>
-
-  <!-- POS Barcode Lines at Bottom of Voucher -->
-  <g fill="#10B981" opacity="0.9">
-    <rect x="180" y="370" width="6" height="32" rx="2" />
-    <rect x="192" y="370" width="12" height="32" rx="2" />
-    <rect x="210" y="370" width="4" height="32" rx="2" />
-    <rect x="220" y="370" width="16" height="32" rx="2" />
-    <rect x="242" y="370" width="8" height="32" rx="2" />
-    <rect x="256" y="370" width="4" height="32" rx="2" />
-    <rect x="266" y="370" width="14" height="32" rx="2" />
-    <rect x="286" y="370" width="8" height="32" rx="2" />
-    <rect x="300" y="370" width="12" height="32" rx="2" />
-    <rect x="318" y="370" width="6" height="32" rx="2" />
-  </g>
-
-  <!-- Brand Typography -->
-  <text x="256" y="450" font-family="Segoe UI, Roboto, sans-serif" font-size="38" font-weight="900" letter-spacing="4" fill="#F8FAFC" text-anchor="middle">
-    NIKI<tspan fill="#10B981">BILL</tspan>
-  </text>
-  <text x="256" y="475" font-family="Segoe UI, Roboto, sans-serif" font-size="14" font-weight="600" letter-spacing="3" fill="#94A3B8" text-anchor="middle">
-    ENTERPRISE POS &amp; ERP
-  </text>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#nb-bg)" />
+  <rect x="6.75" y="6.75" width="114.5" height="114.5" rx="27.25" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.5" />
+  <!-- Left pillar -->
+  <rect x="34" y="32" width="15" height="64" rx="5" fill="#FFFFFF" />
+  <!-- Right pillar -->
+  <rect x="79" y="32" width="15" height="64" rx="5" fill="#FFFFFF" />
+  <!-- Diagonal ribbon -->
+  <path d="M36.5 34.5C38.5 31.8 42.5 31.5 45 34L91.5 91.5C93.5 94 92.2 96 89 96H81.5C79.5 96 77.8 95 76.5 93.4L36.5 43.5C34.8 41.3 34.8 36.8 36.5 34.5Z" fill="url(#nb-diag)" />
 </svg>

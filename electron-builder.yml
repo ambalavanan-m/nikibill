@@ -1,0 +1,32 @@
+appId: com.nikibill.erp
+productName: NikiBill
+electronDist: node_modules/electron/dist
+afterPack: scripts/embed-icon.cjs
+directories:
+  buildResources: assets
+  output: dist
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!electron.vite.config.{js,ts,mjs,cjs}'
+  - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json,drizzle.config.ts}'
+asarUnpack:
+  - resources/**
+extraResources:
+  - from: assets
+    to: assets
+win:
+  executableName: NikiBill
+  icon: assets/icon.ico
+  signAndEditExecutable: false
+  target:
+    - nsis
+    - msi
+nsis:
+  artifactName: ${name}-${version}-setup.${ext}
+  shortcutName: ${productName}
+  uninstallDisplayName: ${productName}
+  createDesktopShortcut: always
+msi:
+  artifactName: ${name}-${version}.${ext}

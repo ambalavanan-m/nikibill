@@ -1,0 +1,440 @@
+import { app } from 'electron';
+import { join } from 'path';
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+import * as schema from './schema';
+import { count } from 'drizzle-orm';
+import { createDrizzleNodeSqlite, NodeSqliteDatabase } from './sqliteCompat';
+
+let sqlite: NodeSqliteDatabase | null = null;
+let dbInstance: BetterSQLite3Database<typeof schema> | null = null;
+
+export function getDbPath(): string {
+  const userData = app.getPath('userData');
+  return join(userData, 'nikibill.db');
+}
+
+export function initDatabase(): BetterSQLite3Database<typeof schema> {
+  if (dbInstance) return dbInstance;
+
+  const dbPath = getDbPath();
+  sqlite = new NodeSqliteDatabase(dbPath);
+  sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('foreign_keys = ON');
+  sqlite.pragma('synchronous = NORMAL');
+
+  // Create tables idempotently
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS companies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      legal_name TEXT NOT NULL DEFAULT '',
+      gstin TEXT NOT NULL DEFAULT '',
+      pan TEXT NOT NULL DEFAULT '',
+      state_code TEXT NOT NULL DEFAULT '27',
+      state_name TEXT NOT NULL DEFAULT 'Maharashtra',
+      address TEXT NOT NULL DEFAULT '',
+      phone TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      upi_id TEXT NOT NULL DEFAULT '',
+      bank_name TEXT NOT NULL DEFAULT '',
+      bank_account TEXT NOT NULL DEFAULT '',
+      bank_ifsc TEXT NOT NULL DEFAULT '',
+      financial_year_start TEXT NOT NULL DEFAULT '2026-04-01',
+      financial_year_end TEXT NOT NULL DEFAULT '2027-03-31',
+      invoice_prefix TEXT NOT NULL DEFAULT 'INV',
+      default_template TEXT NOT NULL DEFAULT 'MODERN_A4',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS staff_users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      username TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'CASHIER',
+      pin TEXT NOT NULL DEFAULT '1234',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS parties (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'CUSTOMER',
+      group_name TEXT NOT NULL DEFAULT 'General',
+      phone TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
+      gstin TEXT NOT NULL DEFAULT '',
+      state_code TEXT NOT NULL DEFAULT '27',
+      billing_address TEXT NOT NULL DEFAULT '',
+      shipping_address TEXT NOT NULL DEFAULT '',
+      opening_balance REAL NOT NULL DEFAULT 0,
+      credit_limit REAL NOT NULL DEFAULT 0,
+      current_balance REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'PRODUCT',
+      sku TEXT NOT NULL DEFAULT '',
+      barcode TEXT NOT NULL DEFAULT '',
+      hsn_sac TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'General',
+      base_unit TEXT NOT NULL DEFAULT 'PCS',
+      secondary_unit TEXT NOT NULL DEFAULT '',
+      conversion_rate REAL NOT NULL DEFAULT 1,
+      sale_price REAL NOT NULL DEFAULT 0,
+      wholesale_price REAL NOT NULL DEFAULT 0,
+      purchase_price REAL NOT NULL DEFAULT 0,
+      mrp REAL NOT NULL DEFAULT 0,
+      tax_rate REAL NOT NULL DEFAULT 18,
+      cess_rate REAL NOT NULL DEFAULT 0,
+      tax_inclusive INTEGER NOT NULL DEFAULT 0,
+      stock_qty REAL NOT NULL DEFAULT 0,
+      min_stock_alert REAL NOT NULL DEFAULT 5,
+      batch_no TEXT NOT NULL DEFAULT '',
+      expiry_date TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS vouchers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      voucher_type TEXT NOT NULL,
+      voucher_no TEXT NOT NULL,
+      voucher_date TEXT NOT NULL,
+      due_date TEXT NOT NULL DEFAULT '',
+      party_id INTEGER REFERENCES parties(id) ON DELETE SET NULL,
+      party_name TEXT NOT NULL,
+      party_gstin TEXT NOT NULL DEFAULT '',
+      place_of_supply_code TEXT NOT NULL DEFAULT '27',
+      payment_mode TEXT NOT NULL DEFAULT 'CASH',
+      subtotal REAL NOT NULL DEFAULT 0,
+      total_discount REAL NOT NULL DEFAULT 0,
+      total_cgst REAL NOT NULL DEFAULT 0,
+      total_sgst REAL NOT NULL DEFAULT 0,
+      total_igst REAL NOT NULL DEFAULT 0,
+      total_cess REAL NOT NULL DEFAULT 0,
+      round_off REAL NOT NULL DEFAULT 0,
+      grand_total REAL NOT NULL DEFAULT 0,
+      paid_amount REAL NOT NULL DEFAULT 0,
+      cash_amount REAL NOT NULL DEFAULT 0,
+      upi_amount REAL NOT NULL DEFAULT 0,
+      card_amount REAL NOT NULL DEFAULT 0,
+      bank_amount REAL NOT NULL DEFAULT 0,
+      balance_due REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'PAID',
+      notes TEXT NOT NULL DEFAULT '',
+      reference_no TEXT NOT NULL DEFAULT '',
+      converted_from_id INTEGER,
+      created_by TEXT NOT NULL DEFAULT 'Admin',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS voucher_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      voucher_id INTEGER NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+      item_id INTEGER REFERENCES items(id) ON DELETE SET NULL,
+      item_name TEXT NOT NULL,
+      hsn_sac TEXT NOT NULL DEFAULT '',
+      unit TEXT NOT NULL DEFAULT 'PCS',
+      qty REAL NOT NULL DEFAULT 1,
+      rate REAL NOT NULL DEFAULT 0,
+      discount_percent REAL NOT NULL DEFAULT 0,
+      discount_amount REAL NOT NULL DEFAULT 0,
+      tax_rate REAL NOT NULL DEFAULT 0,
+      cess_rate REAL NOT NULL DEFAULT 0,
+      tax_inclusive INTEGER NOT NULL DEFAULT 0,
+      taxable_amount REAL NOT NULL DEFAULT 0,
+      cgst_amount REAL NOT NULL DEFAULT 0,
+      sgst_amount REAL NOT NULL DEFAULT 0,
+      igst_amount REAL NOT NULL DEFAULT 0,
+      cess_amount REAL NOT NULL DEFAULT 0,
+      line_total REAL NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS ledger_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      entry_date TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      party_id INTEGER REFERENCES parties(id) ON DELETE SET NULL,
+      voucher_id INTEGER REFERENCES vouchers(id) ON DELETE CASCADE,
+      debit REAL NOT NULL DEFAULT 0,
+      credit REAL NOT NULL DEFAULT 0,
+      narration TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS expenses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      expense_no TEXT NOT NULL,
+      expense_date TEXT NOT NULL,
+      category TEXT NOT NULL,
+      party_name TEXT NOT NULL DEFAULT '',
+      party_gstin TEXT NOT NULL DEFAULT '',
+      payment_mode TEXT NOT NULL DEFAULT 'CASH',
+      amount REAL NOT NULL DEFAULT 0,
+      gst_rate REAL NOT NULL DEFAULT 0,
+      gst_amount REAL NOT NULL DEFAULT 0,
+      total_amount REAL NOT NULL DEFAULT 0,
+      is_itc_eligible INTEGER NOT NULL DEFAULT 0,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cash_drawer_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      opened_by TEXT NOT NULL,
+      opened_at TEXT NOT NULL,
+      opening_cash REAL NOT NULL DEFAULT 0,
+      cash_sales REAL NOT NULL DEFAULT 0,
+      cash_expenses REAL NOT NULL DEFAULT 0,
+      expected_cash REAL NOT NULL DEFAULT 0,
+      counted_cash REAL,
+      discrepancy REAL,
+      closed_at TEXT,
+      status TEXT NOT NULL DEFAULT 'OPEN',
+      notes TEXT NOT NULL DEFAULT ''
+    );
+  `);
+
+  dbInstance = createDrizzleNodeSqlite(sqlite, schema);
+  seedDefaultData(dbInstance);
+  return dbInstance;
+}
+
+export function getDb(): BetterSQLite3Database<typeof schema> {
+  if (!dbInstance) return initDatabase();
+  return dbInstance;
+}
+
+export function getRawSqlite(): NodeSqliteDatabase {
+  if (!sqlite) initDatabase();
+  return sqlite!;
+}
+
+function seedDefaultData(db: BetterSQLite3Database<typeof schema>) {
+  const [{ value }] = db.select({ value: count() }).from(schema.companies).all();
+  if (value > 0) return;
+
+  const now = new Date().toISOString();
+  const [company] = db
+    .insert(schema.companies)
+    .values({
+      name: 'NikiMart Retail & Wholesale',
+      legalName: 'NikiMart Enterprises Pvt Ltd',
+      gstin: '27AABCU9603R1ZM',
+      pan: 'AABCU9603R',
+      stateCode: '27',
+      stateName: 'Maharashtra',
+      address: '42 MG Road, Fort, Mumbai - 400001',
+      phone: '+91 98200 11223',
+      email: 'billing@nikimart.in',
+      upiId: 'nikimart@upi',
+      bankName: 'HDFC Bank',
+      bankAccount: '50200048192011',
+      bankIfsc: 'HDFC0000001',
+      financialYearStart: '2026-04-01',
+      financialYearEnd: '2027-03-31',
+      invoicePrefix: 'NM',
+      defaultTemplate: 'MODERN_A4',
+      isActive: true,
+      createdAt: now
+    })
+    .returning()
+    .all();
+
+  db.insert(schema.staffUsers)
+    .values([
+      {
+        companyId: company.id,
+        name: 'Owner Admin',
+        username: 'admin',
+        role: 'ADMIN',
+        pin: '1234',
+        isActive: true,
+        createdAt: now
+      },
+      {
+        companyId: company.id,
+        name: 'Counter Cashier',
+        username: 'cashier',
+        role: 'CASHIER',
+        pin: '0000',
+        isActive: true,
+        createdAt: now
+      },
+      {
+        companyId: company.id,
+        name: 'CA / Accountant',
+        username: 'accountant',
+        role: 'ACCOUNTANT',
+        pin: '2026',
+        isActive: true,
+        createdAt: now
+      }
+    ])
+    .run();
+
+  db.insert(schema.parties)
+    .values([
+      {
+        companyId: company.id,
+        name: 'Cash Customer (Walk-in)',
+        type: 'CUSTOMER',
+        groupName: 'Retail',
+        phone: '',
+        email: '',
+        gstin: '',
+        stateCode: '27',
+        billingAddress: 'Counter Sale',
+        shippingAddress: 'Counter Sale',
+        openingBalance: 0,
+        creditLimit: 0,
+        currentBalance: 0,
+        createdAt: now
+      },
+      {
+        companyId: company.id,
+        name: 'Shree Ganesh Traders',
+        type: 'CUSTOMER',
+        groupName: 'Wholesale',
+        phone: '9876543210',
+        email: 'orders@ganeshtraders.in',
+        gstin: '27AAACG1234F1Z5',
+        stateCode: '27',
+        billingAddress: '18 APMC Market, Vashi, Navi Mumbai',
+        shippingAddress: '18 APMC Market, Vashi, Navi Mumbai',
+        openingBalance: 14500,
+        creditLimit: 100000,
+        currentBalance: 14500,
+        createdAt: now
+      },
+      {
+        companyId: company.id,
+        name: 'Metro FMCG Distributors',
+        type: 'SUPPLIER',
+        groupName: 'Distributors',
+        phone: '9811122334',
+        email: 'ap@metrofmcg.in',
+        gstin: '29AABCM5678K1Z2',
+        stateCode: '29',
+        billingAddress: 'Peenya Industrial Area, Bengaluru',
+        shippingAddress: 'Peenya Industrial Area, Bengaluru',
+        openingBalance: -28000,
+        creditLimit: 250000,
+        currentBalance: -28000,
+        createdAt: now
+      }
+    ])
+    .run();
+
+  db.insert(schema.items)
+    .values([
+      {
+        companyId: company.id,
+        name: 'Tata Sampann Toor Dal 1kg',
+        type: 'PRODUCT',
+        sku: 'GRO-101',
+        barcode: '8904043901015',
+        hsnSac: '0713',
+        category: 'Groceries',
+        baseUnit: 'PKT',
+        secondaryUnit: 'BOX',
+        conversionRate: 10,
+        salePrice: 175,
+        wholesalePrice: 162,
+        purchasePrice: 145,
+        mrp: 195,
+        taxRate: 5,
+        cessRate: 0,
+        taxInclusive: true,
+        stockQty: 84,
+        minStockAlert: 15,
+        batchNo: 'B26-11',
+        expiryDate: '2027-06-30',
+        createdAt: now
+      },
+      {
+        companyId: company.id,
+        name: 'Logitech MX Master 3S Mouse',
+        type: 'PRODUCT',
+        sku: 'ELC-204',
+        barcode: '097855177391',
+        hsnSac: '8471',
+        category: 'Electronics',
+        baseUnit: 'PCS',
+        secondaryUnit: '',
+        conversionRate: 1,
+        salePrice: 8995,
+        wholesalePrice: 8400,
+        purchasePrice: 7600,
+        mrp: 10995,
+        taxRate: 18,
+        cessRate: 0,
+        taxInclusive: false,
+        stockQty: 12,
+        minStockAlert: 3,
+        batchNo: '',
+        expiryDate: '',
+        createdAt: now
+      },
+      {
+        companyId: company.id,
+        name: 'A4 JK Copier Paper (500 Sheets)',
+        type: 'PRODUCT',
+        sku: 'STN-055',
+        barcode: '8901765001122',
+        hsnSac: '4802',
+        category: 'Stationery',
+        baseUnit: 'REAM',
+        secondaryUnit: 'BOX',
+        conversionRate: 5,
+        salePrice: 280,
+        wholesalePrice: 255,
+        purchasePrice: 225,
+        mrp: 320,
+        taxRate: 12,
+        cessRate: 0,
+        taxInclusive: false,
+        stockQty: 4,
+        minStockAlert: 10,
+        batchNo: '',
+        expiryDate: '',
+        createdAt: now
+      },
+      {
+        companyId: company.id,
+        name: 'GST Accounting & Filing Service',
+        type: 'SERVICE',
+        sku: 'SRV-001',
+        barcode: '',
+        hsnSac: '9982',
+        category: 'Services',
+        baseUnit: 'NOS',
+        secondaryUnit: '',
+        conversionRate: 1,
+        salePrice: 1500,
+        wholesalePrice: 1500,
+        purchasePrice: 0,
+        mrp: 1500,
+        taxRate: 18,
+        cessRate: 0,
+        taxInclusive: false,
+        stockQty: 0,
+        minStockAlert: 0,
+        batchNo: '',
+        expiryDate: '',
+        createdAt: now
+      }
+    ])
+    .run();
+}

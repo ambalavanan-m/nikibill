@@ -1,0 +1,10 @@
+minimumReleaseAgeExclude:
+  - '@astryxdesign/cli@0.7.20'
+  - '@astryxdesign/core@0.7.20'
+  - '@astryxdesign/theme-neutral@0.7.20'
+allowBuilds:
+  '@astryxdesign/cli': set this to true or false
+  '@astryxdesign/core': set this to true or false
+  electron: true
+  esbuild: true
+  tesseract.js: set this to true or false

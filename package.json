@@ -1,0 +1,57 @@
+{
+  "name": "nikibill",
+  "version": "2.0.0",
+  "description": "NikiBill Enterprise POS, GST Billing, Inventory & Accounting ERP powered by Electron, React 19, Drizzle SQLite & Meta Astryx",
+  "main": "./out/main/index.js",
+  "author": "CraftPOS Architects",
+  "license": "Proprietary",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "pnpm typecheck:node && pnpm typecheck:web",
+    "start": "electron-vite preview",
+    "build:win": "pnpm build && electron-builder --win",
+    "astryx": "astryx"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.20",
+    "@astryxdesign/theme-neutral": "^0.7.20",
+    "@electron-toolkit/preload": "^3.0.1",
+    "@electron-toolkit/utils": "^4.0.0",
+    "@stylexjs/stylex": "^0.12.0",
+    "decimal.js": "^10.5.0",
+    "drizzle-orm": "^0.41.0",
+    "jsbarcode": "^3.11.6",
+    "lucide-react": "^0.479.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tesseract.js": "^6.0.1"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "^0.7.20",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.13.10",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "drizzle-kit": "^0.30.6",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "electron-vite": "^3.0.0",
+    "typescript": "^5.8.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3",
+      "electron",
+      "electron-winstaller",
+      "esbuild",
+      "@serialport/bindings-cpp"
+    ]
+  }
+}

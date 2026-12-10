@@ -105,6 +105,17 @@ body,
   -webkit-app-region: no-drag;
 }
 
+.titlebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  padding: 0 8px 0 4px;
+  color: var(--ax-text);
+}
+
 .titlebar-home-btn {
   display: inline-flex;
   align-items: center;
@@ -194,7 +205,21 @@ body,
 }
 
 .app-shell.collapsed {
-  grid-template-columns: 68px 1fr;
+  grid-template-columns: 64px 1fr;
+}
+
+.app-shell.collapsed .sidebar {
+  padding: 10px 8px;
+  align-items: center;
+}
+
+.app-shell.collapsed .sidebar-group-btn {
+  justify-content: center;
+  padding: 10px;
+}
+
+.app-shell.collapsed .sidebar-group-left {
+  justify-content: center;
 }
 
 .sidebar {

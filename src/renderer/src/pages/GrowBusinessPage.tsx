@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, Megaphone, QrCode, ShoppingBag, Store } from 'lucide-react';
 import type { Company, Item, Party } from '../../../shared/types';
 import { formatINR } from '../../../shared/gst';
+import { appAlert } from '../components/DialogProvider';
 
 interface GrowBusinessPageProps {
   company: Company;
@@ -47,7 +48,7 @@ export const GrowBusinessPage: React.FC<GrowBusinessPageProps> = ({
       .join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${company.name} Catalog</title></head><body style="font-family:Arial,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;"><h1>${company.name}</h1><p>${company.address} | Ph: ${company.phone}</p><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;">${cards}</div></body></html>`;
     const p = await window.nikibill.file.saveText(`${company.name.replace(/\s+/g, '-')}-catalog.html`, html);
-    if (p) alert(`Exported local Online Store HTML catalog to ${p}`);
+    if (p) void appAlert(`Exported local Online Store HTML catalog to ${p}`, { variant: 'success' });
   };
 
   return (

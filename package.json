@@ -1,7 +1,7 @@
 {
   "name": "nikibill",
   "productName": "NikiBill",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "NikiBill Enterprise POS, GST Billing, Inventory & Accounting ERP powered by Electron, React 19, Drizzle SQLite & Meta Astryx",
   "main": "./out/main/index.js",
   "author": "CraftPOS Architects",

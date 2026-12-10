@@ -24,6 +24,8 @@ import {
 } from '../../../shared/types';
 import { formatINR, INDIAN_STATES, validateGstin } from '../../../shared/gst';
 import { ModalDialog } from '../components/ModalDialog';
+import { appAlert, appConfirm } from '../components/DialogProvider';
+import { RowActionMenu } from '../components/RowActionMenu';
 
 interface PartiesPageProps {
   company: Company;
@@ -162,7 +164,7 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!gstCheck.valid) {
-      alert(gstCheck.error);
+      void appAlert(gstCheck.error || 'Invalid GSTIN', { variant: 'warning' });
       return;
     }
     const saved = await window.nikibill.party.upsert({
@@ -211,7 +213,7 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
     setPasteContacts('');
     setImporterOpen(false);
     await load();
-    alert(`Imported ${count} parties.`);
+    void appAlert(`Imported ${count} parties.`, { variant: 'success' });
   };
 
   const filteredParties = parties.filter((p) => {
@@ -335,13 +337,21 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
 
             <div className="master-pane-list">
               {filteredParties.map((p) => (
-                <button
+                <div
                   key={p.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   className={`master-row ${activeParty?.id === p.id ? 'active' : ''}`}
                   onClick={() => setSelectedPartyId(p.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedPartyId(p.id);
+                    }
+                  }}
+                  style={{ cursor: 'pointer' }}
                 >
-                  <div style={{ minWidth: 0 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {p.name}
                     </div>
@@ -349,20 +359,53 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                       {p.phone || p.groupName}
                     </small>
                   </div>
-                  <strong
-                    style={{
-                      color:
-                        p.currentBalance > 0
-                          ? 'var(--ax-success)'
-                          : p.currentBalance < 0
-                            ? 'var(--ax-danger)'
-                            : 'var(--ax-text-muted)',
-                      fontVariantNumeric: 'tabular-nums'
-                    }}
-                  >
-                    {formatINR(Math.abs(p.currentBalance), 0)}
-                  </strong>
-                </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <strong
+                      style={{
+                        color:
+                          p.currentBalance > 0
+                            ? 'var(--ax-success)'
+                            : p.currentBalance < 0
+                              ? 'var(--ax-danger)'
+                              : 'var(--ax-text-muted)',
+                        fontVariantNumeric: 'tabular-nums'
+                      }}
+                    >
+                      {formatINR(Math.abs(p.currentBalance), 0)}
+                    </strong>
+                    <RowActionMenu
+                      ariaLabel={`Actions for ${p.name}`}
+                      actions={[
+                        {
+                          label: 'Edit',
+                          icon: <Pencil size={14} />,
+                          onClick: () => openEdit(p)
+                        },
+                        {
+                          label: 'Delete',
+                          icon: <Trash2 size={14} />,
+                          danger: true,
+                          onClick: async () => {
+                            const ok = await appConfirm(`Delete party "${p.name}"?`, {
+                              title: 'Confirm Delete',
+                              variant: 'danger',
+                              confirmText: 'Delete'
+                            });
+                            if (!ok) return;
+                            try {
+                              await window.nikibill.party.delete(p.id, 'Owner');
+                              await load();
+                            } catch (err) {
+                              await appAlert(err instanceof Error ? err.message : String(err), {
+                                variant: 'danger'
+                              });
+                            }
+                          }
+                        }
+                      ]}
+                    />
+                  </div>
+                </div>
               ))}
               {filteredParties.length === 0 ? (
                 <div style={{ padding: 20, textAlign: 'center', color: 'var(--ax-text-muted)' }}>
@@ -461,8 +504,20 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                         className="btn btn-sm btn-danger"
                         title="Move to Recycle Bin"
                         onClick={async () => {
-                          await window.nikibill.party.delete(activeParty.id);
-                          await load();
+                          const ok = await appConfirm(`Delete party "${activeParty.name}"?`, {
+                            title: 'Confirm Delete',
+                            variant: 'danger',
+                            confirmText: 'Delete'
+                          });
+                          if (!ok) return;
+                          try {
+                            await window.nikibill.party.delete(activeParty.id, 'Owner');
+                            await load();
+                          } catch (err) {
+                            await appAlert(err instanceof Error ? err.message : String(err), {
+                              variant: 'danger'
+                            });
+                          }
                         }}
                       >
                         <Trash2 size={14} />
@@ -493,7 +548,7 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                             activeParty.name,
                             partyVouchers
                           );
-                          if (res) alert(`Exported ${res.count} rows to ${res.filePath}`);
+                          if (res) void appAlert(`Exported ${res.count} rows to ${res.filePath}`, { variant: 'success' });
                         }}
                       >
                         <FileSpreadsheet size={14} /> xls
@@ -936,7 +991,7 @@ export const PartiesPage: React.FC<PartiesPageProps> = ({
                 if (res) {
                   setImporterOpen(false);
                   await load();
-                  alert(`Imported ${res.imported}, updated ${res.updated} parties.`);
+                  void appAlert(`Imported ${res.imported}, updated ${res.updated} parties.`, { variant: 'success' });
                 }
               }}
             >

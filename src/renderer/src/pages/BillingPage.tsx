@@ -3,6 +3,8 @@ import {
   ArrowRightLeft,
   Barcode,
   Check,
+  CheckCircle2,
+  Edit3,
   FilePlus2,
   ImagePlus,
   Paperclip,
@@ -29,6 +31,9 @@ import {
 } from '../../../shared/types';
 import { calculateVoucherTotals, formatINR, INDIAN_STATES } from '../../../shared/gst';
 import { ModalDialog } from '../components/ModalDialog';
+import { appAlert, appConfirm } from '../components/DialogProvider';
+import { RowActionMenu } from '../components/RowActionMenu';
+import { printVoucherDirect } from '../components/InvoicePrintPreview';
 
 interface BillingPageProps {
   company: Company;
@@ -42,6 +47,7 @@ interface BillingPageProps {
 
 interface DraftInvoiceState {
   tabId: string;
+  editingVoucherId?: number;
   label: string;
   voucherType: VoucherType;
   voucherNo: string;
@@ -368,7 +374,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
         i.name.toLowerCase() === code.toLowerCase()
     );
     if (!match) {
-      alert(`Barcode/SKU "${code}" not found in Items Master.`);
+      void appAlert(`Barcode/SKU "${code}" not found in Items Master.`, { variant: 'warning' });
       setScanInput('');
       return;
     }
@@ -413,48 +419,49 @@ export const BillingPage: React.FC<BillingPageProps> = ({
     const isPaymentOnly =
       draft.voucherType === 'PAYMENT_IN' || draft.voucherType === 'PAYMENT_OUT';
     if (!isPaymentOnly && validLines.length === 0) {
-      alert('Add at least one item row before saving.');
+      await appAlert('Add at least one item row before saving.', { variant: 'warning' });
       return;
     }
     try {
-      const created = await window.nikibill.voucher.create(
-        {
-          companyId: company.id,
-          voucherType: draft.voucherType,
-          voucherNo: draft.voucherNo.trim() || undefined,
-          voucherDate: draft.voucherDate,
-          invoiceTime: draft.invoiceTime,
-          dueDate: draft.dueDate,
-          godownId: draft.godownId,
-          godownName: draft.godownName,
-          salesmanId: draft.salesmanId,
-          salesmanName: draft.salesmanName,
-          partyId: draft.partyId ? Number(draft.partyId) : null,
-          partyName: draft.partyName || 'Cash Customer',
-          partyPhone: draft.partyPhone,
-          partyGstin: draft.partyGstin,
-          billingAddress: draft.billingAddress,
-          shippingAddress: draft.shippingAddress,
-          placeOfSupplyCode: draft.posCode || company.stateCode,
-          paymentMode: draft.isCredit ? 'CREDIT' : draft.paymentMode,
-          paidAmount: isPaymentOnly ? draft.paidAmount : draft.isCredit ? 0 : draft.paidAmount,
-          cashAmount: draft.cashAmount,
-          upiAmount: draft.upiAmount,
-          cardAmount: draft.cardAmount,
-          bankAmount: draft.bankAmount,
-          invoiceDiscountPercent: draft.invDiscPct,
-          invoiceDiscountAmount: draft.invDiscAmt,
-          roundOffEnabled: draft.roundOffEnabled,
-          roundOff: draft.roundOffEnabled ? totals.roundOff : draft.manualRoundOff,
-          notes: draft.notes,
-          termsAndConditions: draft.termsAndConditions,
-          convertedFromId: draft.convertedFromId,
-          customColumns: draft.customColumns,
-          attachments: draft.attachments,
-          items: validLines
-        },
-        staff.name
-      );
+      const payload = {
+        companyId: company.id,
+        voucherType: draft.voucherType,
+        voucherNo: draft.voucherNo.trim() || undefined,
+        voucherDate: draft.voucherDate,
+        invoiceTime: draft.invoiceTime,
+        dueDate: draft.dueDate,
+        godownId: draft.godownId,
+        godownName: draft.godownName,
+        salesmanId: draft.salesmanId,
+        salesmanName: draft.salesmanName,
+        partyId: draft.partyId ? Number(draft.partyId) : null,
+        partyName: draft.partyName || 'Cash Customer',
+        partyPhone: draft.partyPhone,
+        partyGstin: draft.partyGstin,
+        billingAddress: draft.billingAddress,
+        shippingAddress: draft.shippingAddress,
+        placeOfSupplyCode: draft.posCode || company.stateCode,
+        paymentMode: draft.isCredit ? ('CREDIT' as const) : draft.paymentMode,
+        paidAmount: isPaymentOnly ? draft.paidAmount : draft.isCredit ? 0 : draft.paidAmount,
+        cashAmount: draft.cashAmount,
+        upiAmount: draft.upiAmount,
+        cardAmount: draft.cardAmount,
+        bankAmount: draft.bankAmount,
+        invoiceDiscountPercent: draft.invDiscPct,
+        invoiceDiscountAmount: draft.invDiscAmt,
+        roundOffEnabled: draft.roundOffEnabled,
+        roundOff: draft.roundOffEnabled ? totals.roundOff : draft.manualRoundOff,
+        notes: draft.notes,
+        termsAndConditions: draft.termsAndConditions,
+        convertedFromId: draft.convertedFromId,
+        customColumns: draft.customColumns,
+        attachments: draft.attachments,
+        items: validLines
+      };
+
+      const saved = draft.editingVoucherId
+        ? await window.nikibill.voucher.update(draft.editingVoucherId, payload, 'Owner')
+        : await window.nikibill.voucher.create(payload, 'Owner');
 
       // Reset or close current draft tab
       if (drafts.length > 1) {
@@ -466,16 +473,38 @@ export const BillingPage: React.FC<BillingPageProps> = ({
       }
 
       await loadAll();
-      if (printAfter || !settings.doNotShowInvoicePreview) {
-        onPrintVoucher(created);
+      if (printAfter === 'REGULAR') {
+        await printVoucherDirect(saved, company, 'REGULAR');
+      } else if (printAfter === 'THERMAL') {
+        await printVoucherDirect(saved, company, 'THERMAL');
+      } else if (!settings.doNotShowInvoicePreview) {
+        onPrintVoucher(saved);
       } else {
-        alert(`Saved ${created.voucherNo} (${formatINR(created.grandTotal)})`);
+        await appAlert(`Saved ${saved.voucherNo} (${formatINR(saved.grandTotal)})`, {
+          variant: 'success'
+        });
       }
       if (mode !== 'POS') setEditorOpen(false);
     } catch (err) {
-      alert(err instanceof Error ? err.message : String(err));
+      await appAlert(err instanceof Error ? err.message : String(err), { variant: 'danger' });
     }
   };
+
+  useEffect(() => {
+    if (mode !== 'POS' && !editorOpen) return;
+    const onSave = () => {
+      void handleSaveVoucher();
+    };
+    const onSavePrint = () => {
+      void handleSaveVoucher(settings.printerMode === 'THERMAL' ? 'THERMAL' : 'REGULAR');
+    };
+    window.addEventListener('nikibill:shortcut-save', onSave);
+    window.addEventListener('nikibill:shortcut-save-print', onSavePrint);
+    return () => {
+      window.removeEventListener('nikibill:shortcut-save', onSave);
+      window.removeEventListener('nikibill:shortcut-save-print', onSavePrint);
+    };
+  });
 
   const tabsForMode = mode === 'PURCHASE' ? PURCHASE_TYPES : SALE_TYPES;
   const today = new Date().toISOString().slice(0, 10);
@@ -808,7 +837,7 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                           updateDraft({ lines: next });
                         }
                       } catch (err) {
-                        alert(err instanceof Error ? err.message : String(err));
+                        void appAlert(err instanceof Error ? err.message : String(err), { variant: 'danger' });
                       }
                     }}
                   >
@@ -1251,6 +1280,47 @@ export const BillingPage: React.FC<BillingPageProps> = ({
               <span>{formatINR(totals.grandTotal)}</span>
             </div>
 
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: draft.isCredit ? 'rgba(217, 119, 6, 0.1)' : 'rgba(22, 163, 74, 0.08)',
+                border: `1px solid ${draft.isCredit ? 'rgba(217, 119, 6, 0.35)' : 'rgba(22, 163, 74, 0.3)'}`
+              }}
+            >
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={!draft.isCredit}
+                  onChange={(e) => {
+                    const isPaid = e.target.checked;
+                    if (isPaid) {
+                      updateDraft({
+                        isCredit: false,
+                        paymentMode: draft.paymentMode === 'CREDIT' ? 'CASH' : draft.paymentMode,
+                        paidAmount: totals.grandTotal
+                      });
+                    } else {
+                      updateDraft({
+                        isCredit: true,
+                        paymentMode: 'CREDIT',
+                        paidAmount: 0
+                      });
+                    }
+                  }}
+                />
+                <span>Paid (Payment Received)</span>
+              </label>
+              {draft.isCredit ? (
+                <span className="badge badge-warn">Due Payment: {formatINR(totals.grandTotal)}</span>
+              ) : (
+                <span className="badge badge-success">Paid in Full</span>
+              )}
+            </div>
+
             {!draft.isCredit ? (
               <div className="form-grid">
                 <div>
@@ -1661,70 +1731,110 @@ export const BillingPage: React.FC<BillingPageProps> = ({
                       >
                         <Share2 size={14} />
                       </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => setRowMenuId(rowMenuId === v.id ? null : v.id)}
-                      >
-                        &vellip;
-                      </button>
-                    </div>
-                    {rowMenuId === v.id ? (
-                      <div
-                        style={{
-                          position: 'absolute',
-                          right: 0,
-                          top: '100%',
-                          zIndex: 10,
-                          background: 'var(--ax-surface)',
-                          border: '1px solid var(--ax-border)',
-                          borderRadius: 8,
-                          padding: 4,
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 4,
-                          minWidth: 150,
-                          boxShadow: 'var(--ax-shadow)'
-                        }}
-                      >
-                        {(v.voucherType === 'ESTIMATE' ||
-                          v.voucherType === 'PROFORMA' ||
-                          v.voucherType === 'SALE_ORDER') &&
-                        v.status !== 'CONVERTED' ? (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-primary"
-                            onClick={() => {
-                              setRowMenuId(null);
-                              const d = buildNewDraft(drafts.length + 1, 'SALE_INVOICE', godowns);
-                              d.partyId = v.partyId ?? '';
-                              d.partyName = v.partyName;
-                              d.partyPhone = v.partyPhone ?? '';
-                              d.partyGstin = v.partyGstin ?? '';
-                              d.posCode = v.placeOfSupplyCode;
-                              d.convertedFromId = v.id;
-                              d.lines = [...v.items, makeBlankRow()];
+                      <RowActionMenu
+                        ariaLabel={`Actions for ${v.voucherNo}`}
+                        actions={[
+                          {
+                            label: 'View / Edit',
+                            icon: <Edit3 size={14} />,
+                            onClick: async () => {
+                              const full = await window.nikibill.voucher.get(v.id);
+                              if (!full) return;
+                              const d = buildNewDraft(drafts.length + 1, full.voucherType, godowns);
+                              d.editingVoucherId = full.id;
+                              d.label = `Edit ${full.voucherNo}`;
+                              d.voucherNo = full.voucherNo;
+                              d.voucherDate = full.voucherDate;
+                              d.invoiceTime = full.invoiceTime;
+                              d.dueDate = full.dueDate;
+                              d.godownId = full.godownId ?? null;
+                              d.godownName = full.godownName ?? '';
+                              d.salesmanId = full.salesmanId ?? null;
+                              d.salesmanName = full.salesmanName ?? '';
+                              d.partyId = full.partyId ?? '';
+                              d.partyName = full.partyName;
+                              d.partyPhone = full.partyPhone ?? '';
+                              d.partyGstin = full.partyGstin ?? '';
+                              d.billingAddress = full.billingAddress ?? '';
+                              d.shippingAddress = full.shippingAddress ?? '';
+                              d.posCode = full.placeOfSupplyCode;
+                              d.paymentMode = full.paymentMode;
+                              d.isCredit = full.balanceDue > 0 && full.paidAmount === 0;
+                              d.paidAmount = full.paidAmount;
+                              d.notes = full.notes ?? '';
+                              d.termsAndConditions = full.termsAndConditions ?? '';
+                              d.lines = full.items.length > 0 ? [...full.items, makeBlankRow()] : [makeBlankRow()];
                               setDrafts((prev) => [...prev, d]);
                               setActiveDraftIdx(drafts.length);
                               setEditorOpen(true);
-                            }}
-                          >
-                            <ArrowRightLeft size={13} /> Convert to Invoice
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={async () => {
-                            setRowMenuId(null);
-                            await window.nikibill.voucher.delete(v.id, staff.name);
-                            await loadAll();
-                          }}
-                        >
-                          <Trash2 size={13} /> Delete
-                        </button>
-                      </div>
-                    ) : null}
+                            }
+                          },
+                          {
+                            label: 'Print / Microsoft Print',
+                            icon: <Printer size={14} />,
+                            onClick: async () => {
+                              const full = await window.nikibill.voucher.get(v.id);
+                              onPrintVoucher(full ?? v);
+                            }
+                          },
+                          ...(v.balanceDue > 0
+                            ? [
+                                {
+                                  label: 'Mark as Paid',
+                                  icon: <CheckCircle2 size={14} />,
+                                  onClick: async () => {
+                                    const ok = await appConfirm(
+                                      `Mark ${v.voucherNo} (${formatINR(v.balanceDue)} due) as fully paid?`,
+                                      { title: 'Confirm Payment', variant: 'info', confirmText: 'Mark Paid' }
+                                    );
+                                    if (!ok) return;
+                                    await window.nikibill.voucher.markPaid(v.id, v.grandTotal, 'CASH');
+                                    await loadAll();
+                                  }
+                                }
+                              ]
+                            : []),
+                          ...((v.voucherType === 'ESTIMATE' ||
+                            v.voucherType === 'PROFORMA' ||
+                            v.voucherType === 'SALE_ORDER') &&
+                          v.status !== 'CONVERTED'
+                            ? [
+                                {
+                                  label: 'Convert to Invoice',
+                                  icon: <ArrowRightLeft size={14} />,
+                                  onClick: () => {
+                                    const d = buildNewDraft(drafts.length + 1, 'SALE_INVOICE', godowns);
+                                    d.partyId = v.partyId ?? '';
+                                    d.partyName = v.partyName;
+                                    d.partyPhone = v.partyPhone ?? '';
+                                    d.partyGstin = v.partyGstin ?? '';
+                                    d.posCode = v.placeOfSupplyCode;
+                                    d.convertedFromId = v.id;
+                                    d.lines = [...v.items, makeBlankRow()];
+                                    setDrafts((prev) => [...prev, d]);
+                                    setActiveDraftIdx(drafts.length);
+                                    setEditorOpen(true);
+                                  }
+                                }
+                              ]
+                            : []),
+                          {
+                            label: 'Delete',
+                            icon: <Trash2 size={14} />,
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await appConfirm(
+                                `Delete ${v.voucherNo} (${v.partyName})? Stock and party balance will be reversed.`,
+                                { title: 'Confirm Delete', variant: 'danger', confirmText: 'Delete' }
+                              );
+                              if (!ok) return;
+                              await window.nikibill.voucher.delete(v.id, 'Owner');
+                              await loadAll();
+                            }
+                          }
+                        ]}
+                      />
+                    </div>
                   </td>
                 </tr>
               ))}

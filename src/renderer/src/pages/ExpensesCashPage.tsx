@@ -5,6 +5,7 @@ import {
   CreditCard,
   Landmark,
   Lock,
+  Pencil,
   Plus,
   Trash2,
   Unlock
@@ -21,6 +22,8 @@ import type {
 } from '../../../shared/types';
 import { formatINR } from '../../../shared/gst';
 import { ModalDialog } from '../components/ModalDialog';
+import { appConfirm, appPrompt } from '../components/DialogProvider';
+import { RowActionMenu } from '../components/RowActionMenu';
 
 interface ExpensesCashPageProps {
   company: Company;
@@ -41,6 +44,7 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
   const [loans, setLoans] = useState<LoanAccount[]>([]);
 
   const [expModal, setExpModal] = useState(false);
+  const [editExpenseId, setEditExpenseId] = useState<number | null>(null);
   const [category, setCategory] = useState('Rent');
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
   const [partyName, setPartyName] = useState('');
@@ -99,19 +103,34 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
 
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    await window.nikibill.expense.create({
-      companyId: company.id,
-      expenseDate,
-      category,
-      partyName,
-      partyGstin,
-      paymentMode,
-      amount,
-      gstRate,
-      isItcEligible,
-      notes
-    });
+    if (editExpenseId) {
+      await window.nikibill.expense.update(editExpenseId, {
+        expenseDate,
+        category,
+        partyName,
+        partyGstin,
+        paymentMode,
+        amount,
+        gstRate,
+        isItcEligible,
+        notes
+      });
+    } else {
+      await window.nikibill.expense.create({
+        companyId: company.id,
+        expenseDate,
+        category,
+        partyName,
+        partyGstin,
+        paymentMode,
+        amount,
+        gstRate,
+        isItcEligible,
+        notes
+      });
+    }
     setExpModal(false);
+    setEditExpenseId(null);
     setAmount(0);
     setNotes('');
     await load();
@@ -265,16 +284,43 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
                     <td className="num"><strong>{formatINR(ex.totalAmount)}</strong></td>
                     <td>{ex.isItcEligible ? <span className="badge badge-success">ITC</span> : '—'}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger"
-                        onClick={async () => {
-                          await window.nikibill.expense.delete(ex.id);
-                          await load();
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <RowActionMenu
+                        ariaLabel={`Actions for ${ex.expenseNo}`}
+                        actions={[
+                          {
+                            label: 'Edit',
+                            icon: <Pencil size={14} />,
+                            onClick: () => {
+                              setEditExpenseId(ex.id);
+                              setExpenseDate(ex.expenseDate);
+                              setCategory(ex.category);
+                              setPartyName(ex.partyName || '');
+                              setPartyGstin(ex.partyGstin || '');
+                              setPaymentMode(ex.paymentMode);
+                              setAmount(ex.amount);
+                              setGstRate(ex.gstRate);
+                              setIsItcEligible(ex.isItcEligible);
+                              setNotes(ex.notes || '');
+                              setExpModal(true);
+                            }
+                          },
+                          {
+                            label: 'Delete',
+                            icon: <Trash2 size={14} />,
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await appConfirm(`Delete expense ${ex.expenseNo} (${ex.category})?`, {
+                                title: 'Confirm Delete',
+                                variant: 'danger',
+                                confirmText: 'Delete'
+                              });
+                              if (!ok) return;
+                              await window.nikibill.expense.delete(ex.id);
+                              await load();
+                            }
+                          }
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -327,6 +373,7 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
                   <th>Account #</th>
                   <th>IFSC</th>
                   <th className="num">Balance</th>
+                  <th style={{ width: 64 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -337,6 +384,44 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
                     <td>{b.accountNumber}</td>
                     <td>{b.ifsc}</td>
                     <td className="num"><strong>{formatINR(b.currentBalance)}</strong></td>
+                    <td>
+                      <RowActionMenu
+                        ariaLabel={`Actions for ${b.accountName}`}
+                        actions={[
+                          {
+                            label: 'Edit Balance',
+                            icon: <Pencil size={14} />,
+                            onClick: async () => {
+                              const next = await appPrompt('Update current balance (₹):', {
+                                title: `Edit ${b.accountName}`,
+                                defaultValue: String(b.currentBalance)
+                              });
+                              if (next === null) return;
+                              await window.nikibill.bank.upsert({
+                                ...b,
+                                currentBalance: parseFloat(next) || 0
+                              });
+                              await load();
+                            }
+                          },
+                          {
+                            label: 'Delete',
+                            icon: <Trash2 size={14} />,
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await appConfirm(`Delete bank account "${b.accountName}"?`, {
+                                title: 'Confirm Delete',
+                                variant: 'danger',
+                                confirmText: 'Delete'
+                              });
+                              if (!ok) return;
+                              await window.nikibill.bank.delete(b.id);
+                              await load();
+                            }
+                          }
+                        ]}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -404,18 +489,54 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
                       </span>
                     </td>
                     <td>
-                      {c.status === 'PENDING' ? (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={async () => {
-                            await window.nikibill.cheque.upsert({ ...c, status: 'CLEARED' });
-                            await load();
-                          }}
-                        >
-                          <Check size={13} /> Clear
-                        </button>
-                      ) : null}
+                      <RowActionMenu
+                        ariaLabel={`Actions for cheque ${c.chequeNo}`}
+                        actions={[
+                          ...(c.status === 'PENDING'
+                            ? [
+                                {
+                                  label: 'Mark Cleared',
+                                  icon: <Check size={14} />,
+                                  onClick: async () => {
+                                    await window.nikibill.cheque.upsert({ ...c, status: 'CLEARED' });
+                                    await load();
+                                  }
+                                }
+                              ]
+                            : []),
+                          {
+                            label: 'Edit Amount',
+                            icon: <Pencil size={14} />,
+                            onClick: async () => {
+                              const next = await appPrompt('Update cheque amount (₹):', {
+                                title: `Edit Cheque #${c.chequeNo}`,
+                                defaultValue: String(c.amount)
+                              });
+                              if (next === null) return;
+                              await window.nikibill.cheque.upsert({
+                                ...c,
+                                amount: parseFloat(next) || 0
+                              });
+                              await load();
+                            }
+                          },
+                          {
+                            label: 'Delete',
+                            icon: <Trash2 size={14} />,
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await appConfirm(`Delete cheque #${c.chequeNo}?`, {
+                                title: 'Confirm Delete',
+                                variant: 'danger',
+                                confirmText: 'Delete'
+                              });
+                              if (!ok) return;
+                              await window.nikibill.cheque.delete(c.id);
+                              await load();
+                            }
+                          }
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -461,6 +582,7 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
                   <th className="num">Principal</th>
                   <th className="num">EMI</th>
                   <th className="num">Remaining</th>
+                  <th style={{ width: 64 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -470,6 +592,44 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
                     <td className="num">{formatINR(l.principalAmount)}</td>
                     <td className="num">{formatINR(l.emiAmount)}</td>
                     <td className="num"><strong>{formatINR(l.balanceRemaining)}</strong></td>
+                    <td>
+                      <RowActionMenu
+                        ariaLabel={`Actions for ${l.lenderName}`}
+                        actions={[
+                          {
+                            label: 'Update Remaining',
+                            icon: <Pencil size={14} />,
+                            onClick: async () => {
+                              const next = await appPrompt('Update remaining loan balance (₹):', {
+                                title: `Edit ${l.lenderName}`,
+                                defaultValue: String(l.balanceRemaining)
+                              });
+                              if (next === null) return;
+                              await window.nikibill.loan.upsert({
+                                ...l,
+                                balanceRemaining: parseFloat(next) || 0
+                              });
+                              await load();
+                            }
+                          },
+                          {
+                            label: 'Delete',
+                            icon: <Trash2 size={14} />,
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await appConfirm(`Delete loan account "${l.lenderName}"?`, {
+                                title: 'Confirm Delete',
+                                variant: 'danger',
+                                confirmText: 'Delete'
+                              });
+                              if (!ok) return;
+                              await window.nikibill.loan.delete(l.id);
+                              await load();
+                            }
+                          }
+                        ]}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -478,7 +638,14 @@ export const ExpensesCashPage: React.FC<ExpensesCashPageProps> = ({
         </div>
       )}
 
-      <ModalDialog open={expModal} onClose={() => setExpModal(false)} title="Record Business Expense">
+      <ModalDialog
+        open={expModal}
+        onClose={() => {
+          setExpModal(false);
+          setEditExpenseId(null);
+        }}
+        title={editExpenseId ? 'Edit Business Expense' : 'Record Business Expense'}
+      >
         <form onSubmit={handleSaveExpense} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="form-grid">
             <div>

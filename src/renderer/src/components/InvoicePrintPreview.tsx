@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Printer } from 'lucide-react';
 import { ModalDialog } from './ModalDialog';
+import { appAlert } from './DialogProvider';
 import {
   DEFAULT_FIRM_SETTINGS,
   type Company,
@@ -17,64 +18,21 @@ interface InvoicePrintPreviewProps {
   partyBalance?: number;
 }
 
-export const InvoicePrintPreview: React.FC<InvoicePrintPreviewProps> = ({
-  open,
-  onClose,
-  voucher,
-  company,
-  partyBalance
-}) => {
+export function buildVoucherHtml(
+  voucher: Voucher,
+  company: Company,
+  isThermal: boolean,
+  template: InvoiceTemplate,
+  upiQr = '',
+  partyBalance?: number
+): string {
   const settings = company.settings ?? DEFAULT_FIRM_SETTINGS;
-  const [printerMode, setPrinterMode] = useState<'REGULAR' | 'THERMAL'>(settings.printerMode);
-  const [template, setTemplate] = useState<InvoiceTemplate>(company.defaultTemplate || 'MODERN_A4');
-  const [upiQr, setUpiQr] = useState('');
-  const [thermalText, setThermalText] = useState('');
-
-  useEffect(() => {
-    setPrinterMode(settings.printerMode);
-  }, [settings.printerMode, open]);
-
-  useEffect(() => {
-    if (!open || !voucher) return;
-    if (company.upiId && voucher.balanceDue >= 0) {
-      window.nikibill.hw
-        .upiQr(
-          company.upiId,
-          company.name,
-          voucher.balanceDue > 0 ? voucher.balanceDue : voucher.grandTotal,
-          voucher.voucherNo
-        )
-        .then(setUpiQr)
-        .catch(() => setUpiQr(''));
-    }
-    const widthMm: 58 | 68 | 80 | 88 =
-      settings.thermalWidth === '2_INCH' || template === 'THERMAL_58MM'
-        ? 58
-        : settings.thermalWidth === '4_INCH'
-          ? 88
-          : 80;
-    const customCols = settings.thermalWidth === 'CUSTOM_48' ? 48 : undefined;
-    if (printerMode === 'THERMAL' || template === 'THERMAL_80MM' || template === 'THERMAL_58MM') {
-      window.nikibill.hw
-        .thermalPreview(voucher, company, widthMm, customCols)
-        .then(setThermalText)
-        .catch(() => setThermalText(''));
-    }
-  }, [open, voucher, company, template, printerMode, settings.thermalWidth]);
-
-  if (!voucher) return null;
-
-  const isThermal =
-    printerMode === 'THERMAL' || template === 'THERMAL_80MM' || template === 'THERMAL_58MM';
-
   const decimals = settings.printFooter.amountWithDecimal ? 2 : 0;
   const fontSizePx =
     settings.printFontSize === 'LARGE' ? 14 : settings.printFontSize === 'SMALL' ? 10 : 12;
-
-  const buildPrintableHtml = () => {
-    const fontFamily = settings.localLanguagePrinting
-      ? "'Nirmala UI', 'Latha', 'Noto Sans Tamil', Arial, sans-serif"
-      : 'Arial, sans-serif';
+  const fontFamily = settings.localLanguagePrinting
+    ? "'Nirmala UI', 'Latha', 'Noto Sans Tamil', Arial, sans-serif"
+    : 'Arial, sans-serif';
 
     if (isThermal) {
       const mmWidth =
@@ -248,7 +206,98 @@ export const InvoicePrintPreview: React.FC<InvoicePrintPreviewProps> = ({
         </div>
       </div>
     </body></html>`;
-  };
+}
+
+export async function printVoucherDirect(
+  voucher: Voucher,
+  company: Company,
+  mode: 'REGULAR' | 'THERMAL'
+): Promise<void> {
+  const settings = company.settings ?? DEFAULT_FIRM_SETTINGS;
+  let upiQr = '';
+  if (company.upiId && voucher.balanceDue >= 0) {
+    try {
+      upiQr = await window.nikibill.hw.upiQr(
+        company.upiId,
+        company.name,
+        voucher.balanceDue > 0 ? voucher.balanceDue : voucher.grandTotal,
+        voucher.voucherNo
+      );
+    } catch {
+      upiQr = '';
+    }
+  }
+  const isThermal = mode === 'THERMAL';
+  const html = buildVoucherHtml(
+    voucher,
+    company,
+    isThermal,
+    company.defaultTemplate || 'MODERN_A4',
+    upiQr
+  );
+  const res = await window.nikibill.hw.printHtml(html, {
+    silent: false,
+    escPosComPort: isThermal ? settings.escPosComPort : undefined,
+    autoCut: isThermal ? settings.autoCutPaper : false,
+    openCashDrawer: isThermal ? settings.openCashDrawer : false
+  });
+  if (res && res.success === false && res.failureReason && res.failureReason !== 'cancelled') {
+    await appAlert(`Print failed: ${res.failureReason}`, { variant: 'danger' });
+  }
+}
+
+export const InvoicePrintPreview: React.FC<InvoicePrintPreviewProps> = ({
+  open,
+  onClose,
+  voucher,
+  company,
+  partyBalance
+}) => {
+  const settings = company.settings ?? DEFAULT_FIRM_SETTINGS;
+  const [printerMode, setPrinterMode] = useState<'REGULAR' | 'THERMAL'>(settings.printerMode);
+  const [template, setTemplate] = useState<InvoiceTemplate>(company.defaultTemplate || 'MODERN_A4');
+  const [upiQr, setUpiQr] = useState('');
+  const [thermalText, setThermalText] = useState('');
+
+  useEffect(() => {
+    setPrinterMode(settings.printerMode);
+  }, [settings.printerMode, open]);
+
+  useEffect(() => {
+    if (!open || !voucher) return;
+    if (company.upiId && voucher.balanceDue >= 0) {
+      window.nikibill.hw
+        .upiQr(
+          company.upiId,
+          company.name,
+          voucher.balanceDue > 0 ? voucher.balanceDue : voucher.grandTotal,
+          voucher.voucherNo
+        )
+        .then(setUpiQr)
+        .catch(() => setUpiQr(''));
+    }
+    const widthMm: 58 | 68 | 80 | 88 =
+      settings.thermalWidth === '2_INCH' || template === 'THERMAL_58MM'
+        ? 58
+        : settings.thermalWidth === '4_INCH'
+          ? 88
+          : 80;
+    const customCols = settings.thermalWidth === 'CUSTOM_48' ? 48 : undefined;
+    if (printerMode === 'THERMAL' || template === 'THERMAL_80MM' || template === 'THERMAL_58MM') {
+      window.nikibill.hw
+        .thermalPreview(voucher, company, widthMm, customCols)
+        .then(setThermalText)
+        .catch(() => setThermalText(''));
+    }
+  }, [open, voucher, company, template, printerMode, settings.thermalWidth]);
+
+  if (!voucher) return null;
+
+  const isThermal =
+    printerMode === 'THERMAL' || template === 'THERMAL_80MM' || template === 'THERMAL_58MM';
+
+  const buildPrintableHtml = () =>
+    buildVoucherHtml(voucher, company, isThermal, template, upiQr, partyBalance);
 
   return (
     <ModalDialog
@@ -264,15 +313,23 @@ export const InvoicePrintPreview: React.FC<InvoicePrintPreviewProps> = ({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() =>
-              window.nikibill.hw.printHtml(buildPrintableHtml(), {
-                escPosComPort: settings.escPosComPort,
-                autoCut: settings.autoCutPaper,
-                openCashDrawer: settings.openCashDrawer
-              })
-            }
+            onClick={async () => {
+              try {
+                const res = await window.nikibill.hw.printHtml(buildPrintableHtml(), {
+                  silent: false,
+                  escPosComPort: isThermal ? settings.escPosComPort : undefined,
+                  autoCut: isThermal ? settings.autoCutPaper : false,
+                  openCashDrawer: isThermal ? settings.openCashDrawer : false
+                });
+                if (res && res.success === false && res.failureReason && res.failureReason !== 'cancelled') {
+                  await appAlert(`Print failed: ${res.failureReason}`, { variant: 'danger' });
+                }
+              } catch (err) {
+                await appAlert(err instanceof Error ? err.message : String(err), { variant: 'danger' });
+              }
+            }}
           >
-            <Printer size={16} /> Print Document
+            <Printer size={16} /> {isThermal ? 'Print Thermal Receipt' : 'Print / Microsoft Print'}
           </button>
         </>
       }

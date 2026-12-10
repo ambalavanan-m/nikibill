@@ -1,17 +1,107 @@
 import { app } from 'electron';
-import { join } from 'path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema';
 import { count, eq } from 'drizzle-orm';
 import { createDrizzleNodeSqlite, NodeSqliteDatabase } from './sqliteCompat';
-import { DEFAULT_FIRM_SETTINGS } from '../../shared/types';
+import { DEFAULT_FIRM_SETTINGS, type StorageLocations } from '../../shared/types';
 
 let sqlite: NodeSqliteDatabase | null = null;
 let dbInstance: BetterSQLite3Database<typeof schema> | null = null;
 
-export function getDbPath(): string {
+interface StorageConfig {
+  dataDir?: string;
+  backupDir?: string;
+}
+
+function getStorageConfigPath(): string {
+  return join(app.getPath('userData'), 'storage-config.json');
+}
+
+function readStorageConfig(): StorageConfig {
+  try {
+    const cfgPath = getStorageConfigPath();
+    if (existsSync(cfgPath)) {
+      return JSON.parse(readFileSync(cfgPath, 'utf8')) as StorageConfig;
+    }
+  } catch {
+    // ignore malformed storage config
+  }
+  return {};
+}
+
+function writeStorageConfig(cfg: StorageConfig): void {
   const userData = app.getPath('userData');
-  return join(userData, 'nikibill.db');
+  if (!existsSync(userData)) mkdirSync(userData, { recursive: true });
+  writeFileSync(getStorageConfigPath(), JSON.stringify(cfg, null, 2), 'utf8');
+}
+
+export function getDbPath(): string {
+  const cfg = readStorageConfig();
+  const dataDir = cfg.dataDir || app.getPath('userData');
+  if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
+  return join(dataDir, 'nikibill.db');
+}
+
+export function getBackupDir(): string {
+  const cfg = readStorageConfig();
+  const backupDir = cfg.backupDir || join(app.getPath('userData'), 'auto-backups');
+  if (!existsSync(backupDir)) mkdirSync(backupDir, { recursive: true });
+  return backupDir;
+}
+
+export function getStorageLocations(): StorageLocations {
+  const dbPath = getDbPath();
+  return {
+    dataDir: dirname(dbPath),
+    dbPath,
+    backupDir: getBackupDir()
+  };
+}
+
+export function setStorageBackupDir(newDir: string): StorageLocations {
+  if (!existsSync(newDir)) mkdirSync(newDir, { recursive: true });
+  const cfg = readStorageConfig();
+  writeStorageConfig({ ...cfg, backupDir: newDir });
+  return getStorageLocations();
+}
+
+export async function setStorageDataDir(newDir: string): Promise<StorageLocations> {
+  if (!existsSync(newDir)) mkdirSync(newDir, { recursive: true });
+  const currentDb = getDbPath();
+  const targetDb = join(newDir, 'nikibill.db');
+  if (currentDb !== targetDb) {
+    if (sqlite) {
+      await sqlite.backup(targetDb);
+    } else if (existsSync(currentDb)) {
+      copyFileSync(currentDb, targetDb);
+    }
+  }
+  const cfg = readStorageConfig();
+  writeStorageConfig({ ...cfg, dataDir: newDir });
+  return {
+    dataDir: newDir,
+    dbPath: targetDb,
+    backupDir: getBackupDir()
+  };
+}
+
+export function restoreDatabaseFromFile(sourcePath: string): void {
+  if (!existsSync(sourcePath)) {
+    throw new Error('Selected backup file does not exist.');
+  }
+  const targetDb = getDbPath();
+  if (sqlite) {
+    try {
+      sqlite.close();
+    } catch {
+      // ignore close error
+    }
+    sqlite = null;
+    dbInstance = null;
+  }
+  copyFileSync(sourcePath, targetDb);
 }
 
 function ensureColumn(
@@ -592,28 +682,10 @@ function seedDefaultData(db: BetterSQLite3Database<typeof schema>) {
     .values([
       {
         companyId: company.id,
-        name: 'Owner Admin',
-        username: 'admin',
-        role: 'ADMIN',
+        name: 'Owner',
+        username: 'owner',
+        role: 'OWNER',
         pin: '1234',
-        isActive: true,
-        createdAt: now
-      },
-      {
-        companyId: company.id,
-        name: 'Counter Cashier',
-        username: 'cashier',
-        role: 'CASHIER',
-        pin: '0000',
-        isActive: true,
-        createdAt: now
-      },
-      {
-        companyId: company.id,
-        name: 'CA / Accountant',
-        username: 'accountant',
-        role: 'ACCOUNTANT',
-        pin: '2026',
         isActive: true,
         createdAt: now
       }

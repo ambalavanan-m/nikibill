@@ -1,11 +1,11 @@
 import { app, BrowserWindow } from 'electron';
 import { execFile } from 'child_process';
-import { existsSync, mkdirSync } from 'fs';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { promisify } from 'util';
 import QRCode from 'qrcode';
 import { createWorker } from 'tesseract.js';
-import { getRawSqlite } from '../db';
+import { getBackupDir, getRawSqlite } from '../db';
 import type { Company, OcrParsedBill, Voucher } from '../../shared/types';
 import { formatINR } from '../../shared/gst';
 
@@ -163,22 +163,71 @@ export function buildThermalReceiptText(
 export async function printHtmlDocument(
   html: string,
   options?: { escPosComPort?: string; autoCut?: boolean; openCashDrawer?: boolean; silent?: boolean }
-): Promise<{ success: boolean }> {
+): Promise<{ success: boolean; failureReason?: string }> {
+  const isSilent = Boolean(options?.silent);
   const win = new BrowserWindow({
-    show: false,
+    show: !isSilent,
+    width: 860,
+    height: 980,
+    autoHideMenuBar: true,
+    title: 'NikiBill — Print Document',
     webPreferences: {
       sandbox: true
     }
   });
+  const printScript = `<script>window.addEventListener('afterprint', function(){ window.close(); });</script>`;
+  const finalHtml = !isSilent
+    ? html.includes('</body>')
+      ? html.replace('</body>', `${printScript}</body>`)
+      : `${html}${printScript}`
+    : html;
+  const tempPath = join(app.getPath('temp'), `nikibill-print-${Date.now()}.html`);
+  writeFileSync(tempPath, finalHtml, 'utf8');
+  const cleanupTemp = () => {
+    try {
+      if (existsSync(tempPath)) unlinkSync(tempPath);
+    } catch {
+      // ignore temp cleanup error
+    }
+  };
   try {
-    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    await win.loadFile(tempPath);
   } catch (err) {
+    cleanupTemp();
     if (!win.isDestroyed()) win.destroy();
     throw err;
   }
+
+  if (isSilent) {
+    return new Promise((resolve) => {
+      win.webContents.print(
+        { silent: true, printBackground: true },
+        async (success, failureReason) => {
+          cleanupTemp();
+          if (!win.isDestroyed()) win.destroy();
+          if (success && options?.escPosComPort && (options.autoCut || options.openCashDrawer)) {
+            try {
+              await sendEscPosPulse(
+                options.escPosComPort,
+                Boolean(options.autoCut),
+                Boolean(options.openCashDrawer)
+              );
+            } catch (err) {
+              console.warn('[NikiBill] ESC/POS pulse warning:', err);
+            }
+          }
+          resolve({ success, failureReason });
+        }
+      );
+    });
+  }
+
   return new Promise((resolve) => {
-    win.webContents.print({ silent: Boolean(options?.silent), printBackground: true }, async (success) => {
-      if (!win.isDestroyed()) win.destroy();
+    let settled = false;
+    const finish = async (success: boolean, failureReason?: string) => {
+      if (settled) return;
+      settled = true;
+      cleanupTemp();
       if (success && options?.escPosComPort && (options.autoCut || options.openCashDrawer)) {
         try {
           await sendEscPosPulse(
@@ -190,8 +239,21 @@ export async function printHtmlDocument(
           console.warn('[NikiBill] ESC/POS pulse warning:', err);
         }
       }
-      resolve({ success });
+      resolve({ success, failureReason });
+    };
+
+    win.on('closed', () => {
+      void finish(true);
     });
+
+    win.focus();
+    win.webContents
+      .executeJavaScript('window.print()', true)
+      .catch((err) => {
+        console.warn('[NikiBill] window.print() error:', err);
+        if (!win.isDestroyed()) win.destroy();
+        void finish(false, err instanceof Error ? err.message : String(err));
+      });
   });
 }
 
@@ -250,7 +312,7 @@ export async function backupDatabase(destPath: string): Promise<void> {
 }
 
 export async function runAutoBackupFolder(): Promise<string> {
-  const dir = join(app.getPath('userData'), 'auto-backups');
+  const dir = getBackupDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const file = join(dir, `nikibill-auto-${new Date().toISOString().slice(0, 10)}.db`);
   await backupDatabase(file);

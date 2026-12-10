@@ -2,7 +2,13 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell } from 'e
 import { join } from 'path';
 import { existsSync, writeFileSync } from 'fs';
 import { electronApp, is, optimizer } from '@electron-toolkit/utils';
-import { initDatabase } from './db';
+import {
+  getStorageLocations,
+  initDatabase,
+  restoreDatabaseFromFile,
+  setStorageBackupDir,
+  setStorageDataDir
+} from './db';
 import * as erp from './services/erpService';
 import * as reports from './services/reportsService';
 import * as hw from './services/hardwareService';
@@ -99,6 +105,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('company:active', () => erp.getActiveCompany());
   ipcMain.handle('company:switch', (_e, id: number) => erp.switchCompany(id));
   ipcMain.handle('company:upsert', (_e, input) => erp.upsertCompany(input));
+  ipcMain.handle('company:delete', (_e, id: number) => erp.deleteCompany(id));
   ipcMain.handle('company:saveSettings', (_e, companyId: number, settings: FirmSettings) =>
     erp.saveFirmSettings(companyId, settings)
   );
@@ -127,15 +134,21 @@ function registerIpcHandlers(): void {
   // Godowns, Categories, Units & Items
   ipcMain.handle('godown:list', (_e, companyId: number) => erp.listGodowns(companyId));
   ipcMain.handle('godown:upsert', (_e, input) => erp.upsertGodown(input));
+  ipcMain.handle('godown:delete', (_e, id: number) => erp.deleteGodown(id));
   ipcMain.handle('category:list', (_e, companyId: number) => erp.listCategories(companyId));
   ipcMain.handle('category:create', (_e, companyId: number, name: string) =>
     erp.createCategory(companyId, name)
   );
+  ipcMain.handle('category:update', (_e, id: number, name: string) => erp.updateCategory(id, name));
   ipcMain.handle('category:delete', (_e, id: number) => erp.deleteCategory(id));
   ipcMain.handle('unit:list', (_e, companyId: number) => erp.listUnits(companyId));
   ipcMain.handle('unit:create', (_e, companyId: number, name: string, shortCode: string) =>
     erp.createUnit(companyId, name, shortCode)
   );
+  ipcMain.handle('unit:update', (_e, id: number, name: string, shortCode: string) =>
+    erp.updateUnit(id, name, shortCode)
+  );
+  ipcMain.handle('unit:delete', (_e, id: number) => erp.deleteUnit(id));
 
   ipcMain.handle('item:list', (_e, companyId: number, godownId?: number | null) =>
     erp.listItems(companyId, godownId)
@@ -163,6 +176,12 @@ function registerIpcHandlers(): void {
   ipcMain.handle('voucher:create', (_e, input, createdBy?: string) =>
     erp.createVoucher(input, createdBy)
   );
+  ipcMain.handle('voucher:update', (_e, id: number, input, updatedBy?: string) =>
+    erp.updateVoucher(id, input, updatedBy)
+  );
+  ipcMain.handle('voucher:markPaid', (_e, id: number, paidAmount?: number, paymentMode?) =>
+    erp.markVoucherPaid(id, paidAmount, paymentMode)
+  );
   ipcMain.handle('voucher:delete', (_e, id: number, deletedBy?: string) =>
     erp.deleteVoucher(id, deletedBy)
   );
@@ -170,6 +189,7 @@ function registerIpcHandlers(): void {
   // Expenses & Cash Drawer
   ipcMain.handle('expense:list', (_e, companyId: number) => erp.listExpenses(companyId));
   ipcMain.handle('expense:create', (_e, input) => erp.createExpense(input));
+  ipcMain.handle('expense:update', (_e, id: number, input) => erp.updateExpense(id, input));
   ipcMain.handle('expense:delete', (_e, id: number) => erp.deleteExpense(id));
 
   ipcMain.handle('drawer:list', (_e, companyId: number) => erp.getDrawerSessions(companyId));
@@ -183,12 +203,16 @@ function registerIpcHandlers(): void {
   // Cash & Bank, Cheques, Loans, Salesmen
   ipcMain.handle('bank:list', (_e, companyId: number) => erp.listBankAccounts(companyId));
   ipcMain.handle('bank:upsert', (_e, input) => erp.upsertBankAccount(input));
+  ipcMain.handle('bank:delete', (_e, id: number) => erp.deleteBankAccount(id));
   ipcMain.handle('cheque:list', (_e, companyId: number) => erp.listCheques(companyId));
   ipcMain.handle('cheque:upsert', (_e, input) => erp.upsertCheque(input));
+  ipcMain.handle('cheque:delete', (_e, id: number) => erp.deleteCheque(id));
   ipcMain.handle('loan:list', (_e, companyId: number) => erp.listLoans(companyId));
   ipcMain.handle('loan:upsert', (_e, input) => erp.upsertLoan(input));
+  ipcMain.handle('loan:delete', (_e, id: number) => erp.deleteLoan(id));
   ipcMain.handle('salesman:list', (_e, companyId: number) => erp.listSalesmen(companyId));
   ipcMain.handle('salesman:upsert', (_e, input) => erp.upsertSalesman(input));
+  ipcMain.handle('salesman:delete', (_e, id: number) => erp.deleteSalesman(id));
 
   // Utilities: Audit, Recycle Bin, Verify, Close FY
   ipcMain.handle('audit:list', (_e, companyId: number) => erp.listAuditLogs(companyId));
@@ -313,6 +337,38 @@ function registerIpcHandlers(): void {
     return res.filePath;
   });
   ipcMain.handle('db:autoBackupNow', () => hw.runAutoBackupFolder());
+  ipcMain.handle('storage:getLocations', () => getStorageLocations());
+  ipcMain.handle('storage:changeDataDir', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Select New Data Storage Folder',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    const updated = await setStorageDataDir(res.filePaths[0]);
+    return updated;
+  });
+  ipcMain.handle('storage:changeBackupDir', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Select Auto-Backup Folder',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    return setStorageBackupDir(res.filePaths[0]);
+  });
+  ipcMain.handle('db:restore', async () => {
+    const res = await dialog.showOpenDialog({
+      title: 'Select NikiBill Database Backup (.db)',
+      filters: [{ name: 'SQLite Database', extensions: ['db', 'sqlite'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || res.filePaths.length === 0) return null;
+    restoreDatabaseFromFile(res.filePaths[0]);
+    return res.filePaths[0];
+  });
+  ipcMain.handle('app:relaunch', () => {
+    app.relaunch();
+    app.exit(0);
+  });
 
   ipcMain.handle('window:setZoomFactor', (e, factor: number) => {
     const clamped = Math.min(1.5, Math.max(0.6, factor));

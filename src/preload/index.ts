@@ -22,6 +22,7 @@ import type {
   RecycleBinEntry,
   Salesman,
   StaffUser,
+  StorageLocations,
   Voucher,
   VoucherType
 } from '../shared/types';
@@ -33,6 +34,7 @@ export const api = {
     switch: (id: number) => ipcRenderer.invoke('company:switch', id) as Promise<Company>,
     upsert: (input: Partial<Company> & { name: string }) =>
       ipcRenderer.invoke('company:upsert', input) as Promise<Company>,
+    delete: (id: number) => ipcRenderer.invoke('company:delete', id) as Promise<void>,
     saveSettings: (companyId: number, settings: FirmSettings) =>
       ipcRenderer.invoke('company:saveSettings', companyId, settings) as Promise<Company>,
     closeFy: (companyId: number, nextStart: string, nextEnd: string) =>
@@ -61,19 +63,25 @@ export const api = {
   godown: {
     list: (companyId: number) => ipcRenderer.invoke('godown:list', companyId) as Promise<Godown[]>,
     upsert: (input: Partial<Godown> & { companyId: number; name: string }) =>
-      ipcRenderer.invoke('godown:upsert', input) as Promise<Godown>
+      ipcRenderer.invoke('godown:upsert', input) as Promise<Godown>,
+    delete: (id: number) => ipcRenderer.invoke('godown:delete', id) as Promise<void>
   },
   category: {
     list: (companyId: number) =>
       ipcRenderer.invoke('category:list', companyId) as Promise<ItemCategory[]>,
     create: (companyId: number, name: string) =>
       ipcRenderer.invoke('category:create', companyId, name) as Promise<ItemCategory>,
+    update: (id: number, name: string) =>
+      ipcRenderer.invoke('category:update', id, name) as Promise<ItemCategory>,
     delete: (id: number) => ipcRenderer.invoke('category:delete', id) as Promise<void>
   },
   unit: {
     list: (companyId: number) => ipcRenderer.invoke('unit:list', companyId) as Promise<ItemUnit[]>,
     create: (companyId: number, name: string, shortCode: string) =>
-      ipcRenderer.invoke('unit:create', companyId, name, shortCode) as Promise<ItemUnit>
+      ipcRenderer.invoke('unit:create', companyId, name, shortCode) as Promise<ItemUnit>,
+    update: (id: number, name: string, shortCode: string) =>
+      ipcRenderer.invoke('unit:update', id, name, shortCode) as Promise<ItemUnit>,
+    delete: (id: number) => ipcRenderer.invoke('unit:delete', id) as Promise<void>
   },
   item: {
     list: (companyId: number, godownId?: number | null) =>
@@ -120,6 +128,10 @@ export const api = {
     get: (id: number) => ipcRenderer.invoke('voucher:get', id) as Promise<Voucher | null>,
     create: (input: CreateVoucherInput, createdBy?: string) =>
       ipcRenderer.invoke('voucher:create', input, createdBy) as Promise<Voucher>,
+    update: (id: number, input: CreateVoucherInput, updatedBy?: string) =>
+      ipcRenderer.invoke('voucher:update', id, input, updatedBy) as Promise<Voucher>,
+    markPaid: (id: number, paidAmount?: number, paymentMode?: Voucher['paymentMode']) =>
+      ipcRenderer.invoke('voucher:markPaid', id, paidAmount, paymentMode) as Promise<Voucher>,
     delete: (id: number, deletedBy?: string) =>
       ipcRenderer.invoke('voucher:delete', id, deletedBy) as Promise<void>
   },
@@ -127,6 +139,8 @@ export const api = {
     list: (companyId: number) => ipcRenderer.invoke('expense:list', companyId) as Promise<Expense[]>,
     create: (input: Omit<Expense, 'id' | 'expenseNo' | 'gstAmount' | 'totalAmount' | 'createdAt'>) =>
       ipcRenderer.invoke('expense:create', input) as Promise<Expense>,
+    update: (id: number, input: Partial<Expense>) =>
+      ipcRenderer.invoke('expense:update', id, input) as Promise<Expense>,
     delete: (id: number) => ipcRenderer.invoke('expense:delete', id) as Promise<void>
   },
   drawer: {
@@ -139,23 +153,27 @@ export const api = {
   bank: {
     list: (companyId: number) => ipcRenderer.invoke('bank:list', companyId) as Promise<BankAccount[]>,
     upsert: (input: Partial<BankAccount> & { companyId: number; accountName: string }) =>
-      ipcRenderer.invoke('bank:upsert', input) as Promise<BankAccount>
+      ipcRenderer.invoke('bank:upsert', input) as Promise<BankAccount>,
+    delete: (id: number) => ipcRenderer.invoke('bank:delete', id) as Promise<void>
   },
   cheque: {
     list: (companyId: number) =>
       ipcRenderer.invoke('cheque:list', companyId) as Promise<ChequeRecord[]>,
     upsert: (input: Partial<ChequeRecord> & { companyId: number; partyName: string; chequeNo: string }) =>
-      ipcRenderer.invoke('cheque:upsert', input) as Promise<ChequeRecord>
+      ipcRenderer.invoke('cheque:upsert', input) as Promise<ChequeRecord>,
+    delete: (id: number) => ipcRenderer.invoke('cheque:delete', id) as Promise<void>
   },
   loan: {
     list: (companyId: number) => ipcRenderer.invoke('loan:list', companyId) as Promise<LoanAccount[]>,
     upsert: (input: Partial<LoanAccount> & { companyId: number; lenderName: string }) =>
-      ipcRenderer.invoke('loan:upsert', input) as Promise<LoanAccount>
+      ipcRenderer.invoke('loan:upsert', input) as Promise<LoanAccount>,
+    delete: (id: number) => ipcRenderer.invoke('loan:delete', id) as Promise<void>
   },
   salesman: {
     list: (companyId: number) => ipcRenderer.invoke('salesman:list', companyId) as Promise<Salesman[]>,
     upsert: (input: Partial<Salesman> & { companyId: number; name: string }) =>
-      ipcRenderer.invoke('salesman:upsert', input) as Promise<Salesman>
+      ipcRenderer.invoke('salesman:upsert', input) as Promise<Salesman>,
+    delete: (id: number) => ipcRenderer.invoke('salesman:delete', id) as Promise<void>
   },
   audit: {
     list: (companyId: number) => ipcRenderer.invoke('audit:list', companyId) as Promise<AuditLogEntry[]>
@@ -249,7 +267,16 @@ export const api = {
   },
   db: {
     backup: () => ipcRenderer.invoke('db:backup') as Promise<string | null>,
-    autoBackupNow: () => ipcRenderer.invoke('db:autoBackupNow') as Promise<string>
+    autoBackupNow: () => ipcRenderer.invoke('db:autoBackupNow') as Promise<string>,
+    restore: () => ipcRenderer.invoke('db:restore') as Promise<string | null>
+  },
+  storage: {
+    getLocations: () => ipcRenderer.invoke('storage:getLocations') as Promise<StorageLocations>,
+    changeDataDir: () => ipcRenderer.invoke('storage:changeDataDir') as Promise<StorageLocations | null>,
+    changeBackupDir: () => ipcRenderer.invoke('storage:changeBackupDir') as Promise<StorageLocations | null>
+  },
+  app: {
+    relaunch: () => ipcRenderer.invoke('app:relaunch') as Promise<void>
   },
   windowControls: {
     setZoomFactor: (factor: number) =>

@@ -1,4 +1,38 @@
-export type StaffRole = 'ADMIN' | 'CASHIER' | 'ACCOUNTANT';
+export type StaffRole = 'OWNER';
+
+export interface KeyboardShortcutsConfig {
+  newSale: string;
+  save: string;
+  saveAndPrint: string;
+  quickSearch: string;
+  navDashboard: string;
+  navBilling: string;
+  navItems: string;
+  navParties: string;
+  navExpenses: string;
+  navReports: string;
+  navSettings: string;
+}
+
+export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcutsConfig = {
+  newSale: 'Alt+N',
+  save: 'Ctrl+S',
+  saveAndPrint: 'Ctrl+P',
+  quickSearch: 'Ctrl+K',
+  navDashboard: 'Alt+1',
+  navBilling: 'Alt+2',
+  navItems: 'Alt+3',
+  navParties: 'Alt+4',
+  navExpenses: 'Alt+5',
+  navReports: 'Alt+6',
+  navSettings: 'Alt+9'
+};
+
+export interface StorageLocations {
+  dataDir: string;
+  dbPath: string;
+  backupDir: string;
+}
 
 export type AstryxThemeName =
   | 'neutral'
@@ -171,6 +205,7 @@ export interface FirmSettings {
   whatsappConnected: boolean;
   googleProfileConnected: boolean;
   dashboardWidgets: string[];
+  keyboardShortcuts?: KeyboardShortcutsConfig;
 }
 
 export const DEFAULT_FIRM_SETTINGS: FirmSettings = {
@@ -301,7 +336,8 @@ export const DEFAULT_FIRM_SETTINGS: FirmSettings = {
 
   whatsappConnected: false,
   googleProfileConnected: false,
-  dashboardWidgets: ['WHATSAPP_CONNECT', 'GOOGLE_PROFILE', 'LOW_STOCK']
+  dashboardWidgets: ['WHATSAPP_CONNECT', 'GOOGLE_PROFILE', 'LOW_STOCK'],
+  keyboardShortcuts: DEFAULT_KEYBOARD_SHORTCUTS
 };
 
 export interface Company {

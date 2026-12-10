@@ -2,27 +2,33 @@ import React, { useEffect, useState } from 'react';
 import {
   Building2,
   Database,
+  FolderOpen,
   ImagePlus,
+  Keyboard,
   Package,
   Palette,
   Plus,
   Printer,
   Receipt,
+  RotateCcw,
   Shield,
   Sliders,
+  Trash2,
   Users
 } from 'lucide-react';
 import {
   DEFAULT_FIRM_SETTINGS,
+  DEFAULT_KEYBOARD_SHORTCUTS,
   type AstryxThemeName,
   type ColorSchemeMode,
   type Company,
   type FirmSettings,
   type InvoiceTemplate,
-  type StaffRole,
-  type StaffUser
+  type KeyboardShortcutsConfig,
+  type StorageLocations
 } from '../../../shared/types';
 import { INDIAN_STATES } from '../../../shared/gst';
+import { appAlert, appConfirm } from '../components/DialogProvider';
 
 interface SettingsPageProps {
   company: Company;
@@ -65,12 +71,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [defaultTemplate, setDefaultTemplate] = useState<InvoiceTemplate>(company.defaultTemplate);
   const [logoDataUrl, setLogoDataUrl] = useState(company.logoDataUrl ?? '');
 
-  // Staff & Firms
-  const [staffList, setStaffList] = useState<StaffUser[]>([]);
-  const [newStaffName, setNewStaffName] = useState('');
-  const [newStaffRole, setNewStaffRole] = useState<StaffRole>('CASHIER');
-  const [newStaffPin, setNewStaffPin] = useState('1111');
+  // Storage & Shortcuts
   const [newFirmName, setNewFirmName] = useState('');
+  const [storageLoc, setStorageLoc] = useState<StorageLocations | null>(null);
+  const [capturingShortcut, setCapturingShortcut] = useState<keyof KeyboardShortcutsConfig | null>(null);
 
   useEffect(() => {
     setS(company.settings ?? DEFAULT_FIRM_SETTINGS);
@@ -86,7 +90,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setInvoicePrefix(company.invoicePrefix);
     setDefaultTemplate(company.defaultTemplate);
     setLogoDataUrl(company.logoDataUrl ?? '');
-    window.nikibill.staff.list(company.id).then(setStaffList);
+    window.nikibill.storage.getLocations().then(setStorageLoc).catch(() => {});
     window.nikibill.hw.listPorts().then(setPorts).catch(() => setPorts([]));
   }, [company]);
 
@@ -94,7 +98,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setS(next);
     await window.nikibill.company.saveSettings(company.id, next);
     await onCompanyUpdated();
-    if (alertSaved) alert('Settings saved!');
+    if (alertSaved) void appAlert('Settings saved!', { variant: 'success' });
   };
 
   const handleSaveCompany = async (e: React.FormEvent) => {
@@ -116,7 +120,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       logoDataUrl
     });
     await onCompanyUpdated();
-    alert('Business Profile saved!');
+    void appAlert('Business Profile saved!', { variant: 'success' });
   };
 
   const Toggle = ({
@@ -268,26 +272,53 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {companies.map((c) => (
-                <label key={c.id} className="toggle-row" style={{ cursor: 'pointer' }}>
-                  <span>
-                    <strong>{c.name}</strong> ({c.financialYearStart.slice(0, 4)}-
-                    {c.financialYearEnd.slice(2, 4)})
-                    {c.id === company.id ? (
-                      <span className="badge badge-success" style={{ marginInlineStart: 8 }}>
-                        DEFAULT / ACTIVE
-                      </span>
-                    ) : null}
-                  </span>
-                  <input
-                    type="radio"
-                    name="active-firm-radio"
-                    checked={c.id === company.id}
-                    onChange={async () => {
-                      await window.nikibill.company.switch(c.id);
-                      await onCompanyUpdated();
-                    }}
-                  />
-                </label>
+                <div key={c.id} className="toggle-row" style={{ cursor: 'pointer' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="active-firm-radio"
+                      checked={c.id === company.id}
+                      onChange={async () => {
+                        await window.nikibill.company.switch(c.id);
+                        await onCompanyUpdated();
+                      }}
+                    />
+                    <span>
+                      <strong>{c.name}</strong> ({c.financialYearStart.slice(0, 4)}-
+                      {c.financialYearEnd.slice(2, 4)})
+                      {c.id === company.id ? (
+                        <span className="badge badge-success" style={{ marginInlineStart: 8 }}>
+                          DEFAULT / ACTIVE
+                        </span>
+                      ) : null}
+                    </span>
+                  </label>
+                  {companies.length > 1 ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-danger"
+                      title={`Delete ${c.name}`}
+                      onClick={async () => {
+                        const ok = await appConfirm(`Delete business firm "${c.name}"?`, {
+                          title: 'Delete Business Firm',
+                          variant: 'danger',
+                          confirmText: 'Delete'
+                        });
+                        if (!ok) return;
+                        try {
+                          await window.nikibill.company.delete(c.id);
+                          await onCompanyUpdated();
+                        } catch (err) {
+                          await appAlert(err instanceof Error ? err.message : String(err), {
+                            variant: 'danger'
+                          });
+                        }
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  ) : null}
+                </div>
               ))}
             </div>
           </div>
@@ -400,18 +431,199 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   <option value="dark">Dark Mode</option>
                 </select>
               </div>
-              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   className="btn"
                   onClick={async () => {
                     const p = await window.nikibill.db.backup();
-                    if (p) alert(`Database backed up to ${p}`);
+                    if (p) void appAlert(`Database backed up to ${p}`, { variant: 'success' });
                   }}
                 >
                   <Database size={15} /> Backup SQLite Now
                 </button>
               </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <FolderOpen size={18} /> Backup &amp; Current Saving Location
+            </h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <div className="field-label" style={{ marginBottom: 2 }}>Current Data Saving Location (nikibill.db)</div>
+                  <code style={{ fontSize: 12, color: 'var(--ax-text-muted)' }}>
+                    {storageLoc?.dbPath || 'Loading...'}
+                  </code>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={async () => {
+                    const ok = await appConfirm(
+                      'Changing the data saving location will copy your current database to the new folder and relaunch NikiBill. Continue?',
+                      { title: 'Change Saving Location', variant: 'warning', confirmText: 'Choose Folder' }
+                    );
+                    if (!ok) return;
+                    const updated = await window.nikibill.storage.changeDataDir();
+                    if (updated) {
+                      setStorageLoc(updated);
+                      await appAlert(`Data moved to ${updated.dbPath}. NikiBill will now restart.`, {
+                        variant: 'success'
+                      });
+                      await window.nikibill.app.relaunch();
+                    }
+                  }}
+                >
+                  <FolderOpen size={14} /> Change Data Folder
+                </button>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <div className="field-label" style={{ marginBottom: 2 }}>Auto-Backup Folder</div>
+                  <code style={{ fontSize: 12, color: 'var(--ax-text-muted)' }}>
+                    {storageLoc?.backupDir || 'Loading...'}
+                  </code>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      const updated = await window.nikibill.storage.changeBackupDir();
+                      if (updated) {
+                        setStorageLoc(updated);
+                        void appAlert(`Auto-backup folder changed to:\n${updated.backupDir}`, {
+                          variant: 'success'
+                        });
+                      }
+                    }}
+                  >
+                    <FolderOpen size={14} /> Change Backup Folder
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      const p = await window.nikibill.db.autoBackupNow();
+                      void appAlert(`Auto-backup created at:\n${p}`, { variant: 'success' });
+                    }}
+                  >
+                    <Database size={14} /> Backup Now
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={async () => {
+                      const ok = await appConfirm(
+                        'Restoring from a backup file will replace your current database and restart NikiBill. Continue?',
+                        { title: 'Restore Database Backup', variant: 'danger', confirmText: 'Select Backup' }
+                      );
+                      if (!ok) return;
+                      try {
+                        const chosen = await window.nikibill.db.restore();
+                        if (chosen) {
+                          await appAlert('Backup restored. NikiBill will now restart.', { variant: 'success' });
+                          await window.nikibill.app.relaunch();
+                        }
+                      } catch (err) {
+                        await appAlert(err instanceof Error ? err.message : String(err), { variant: 'danger' });
+                      }
+                    }}
+                  >
+                    <RotateCcw size={14} /> Restore Backup
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Keyboard size={18} /> Keyboard Shortcuts Customization
+              </h3>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() =>
+                  saveSettings({ ...s, keyboardShortcuts: { ...DEFAULT_KEYBOARD_SHORTCUTS } }, false)
+                }
+              >
+                <RotateCcw size={14} /> Reset Defaults
+              </button>
+            </div>
+            <p style={{ margin: '0 0 12px', color: 'var(--ax-text-muted)', fontSize: 13 }}>
+              Click any shortcut button and press your desired key combination (e.g. Ctrl+S, Alt+N, F2).
+            </p>
+            <div className="form-grid">
+              {(
+                [
+                  ['newSale', 'New Sale'],
+                  ['save', 'Save Current Bill'],
+                  ['saveAndPrint', 'Save & Print'],
+                  ['quickSearch', 'Quick Search / Jump'],
+                  ['navDashboard', 'Go to Dashboard'],
+                  ['navBilling', 'Go to Counter POS'],
+                  ['navItems', 'Go to Items'],
+                  ['navParties', 'Go to Parties'],
+                  ['navExpenses', 'Go to Expenses & Cash'],
+                  ['navReports', 'Go to Reports'],
+                  ['navSettings', 'Go to Settings']
+                ] as Array<[keyof KeyboardShortcutsConfig, string]>
+              ).map(([key, label]) => {
+                const shortcuts = s.keyboardShortcuts ?? DEFAULT_KEYBOARD_SHORTCUTS;
+                const isCapturing = capturingShortcut === key;
+                return (
+                  <div
+                    key={key}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '8px 12px',
+                      border: '1px solid var(--ax-border)',
+                      borderRadius: 8
+                    }}
+                  >
+                    <span style={{ fontWeight: 500 }}>{label}</span>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${isCapturing ? 'btn-primary' : ''}`}
+                      onClick={() => setCapturingShortcut(key)}
+                      onBlur={() => {
+                        if (isCapturing) setCapturingShortcut(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (!isCapturing) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+                        const parts: string[] = [];
+                        if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
+                        if (e.altKey) parts.push('Alt');
+                        if (e.shiftKey) parts.push('Shift');
+                        const k = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+                        parts.push(k);
+                        const combo = parts.join('+');
+                        setCapturingShortcut(null);
+                        void saveSettings(
+                          {
+                            ...s,
+                            keyboardShortcuts: { ...shortcuts, [key]: combo }
+                          },
+                          false
+                        );
+                      }}
+                    >
+                      {isCapturing ? 'Press keys...' : shortcuts[key]}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </>
@@ -929,67 +1141,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           <div className="card">
             <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Shield size={18} /> Staff Accounts &amp; PINs
+              <Shield size={18} /> Access Mode — Owner Only
             </h3>
-            <div className="form-grid" style={{ marginBottom: 12 }}>
-              <input
-                className="input"
-                placeholder="Staff Name"
-                value={newStaffName}
-                onChange={(e) => setNewStaffName(e.target.value)}
-              />
-              <select
-                className="select"
-                value={newStaffRole}
-                onChange={(e) => setNewStaffRole(e.target.value as StaffRole)}
-              >
-                <option value="CASHIER">CASHIER</option>
-                <option value="ACCOUNTANT">ACCOUNTANT</option>
-                <option value="ADMIN">ADMIN</option>
-              </select>
-              <input
-                className="input"
-                placeholder="4-digit PIN"
-                value={newStaffPin}
-                onChange={(e) => setNewStaffPin(e.target.value)}
-              />
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={async () => {
-                  if (!newStaffName.trim()) return;
-                  await window.nikibill.staff.upsert({
-                    companyId: company.id,
-                    name: newStaffName.trim(),
-                    username: newStaffName.trim().toLowerCase().replace(/\s+/g, ''),
-                    role: newStaffRole,
-                    pin: newStaffPin || '1111'
-                  });
-                  setNewStaffName('');
-                  setStaffList(await window.nikibill.staff.list(company.id));
-                }}
-              >
-                <Plus size={15} /> Add Staff
-              </button>
-            </div>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Role</th>
-                  <th>PIN</th>
-                </tr>
-              </thead>
-              <tbody>
-                {staffList.map((st) => (
-                  <tr key={st.id}>
-                    <td><strong>{st.name}</strong></td>
-                    <td><span className="badge badge-info">{st.role}</span></td>
-                    <td>{st.pin}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <p style={{ margin: 0, color: 'var(--ax-text-muted)' }}>
+              Multi-user staff roles have been removed. You are signed in as the <strong>Owner</strong> with full access to all modules. Use <strong>General &rarr; Passcode Lock</strong> if you want to protect the app with a startup passcode.
+            </p>
           </div>
         </>
       )}

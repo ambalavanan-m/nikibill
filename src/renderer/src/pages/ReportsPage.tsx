@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import type { Company, Item, Party, Voucher } from '../../../shared/types';
 import { formatINR } from '../../../shared/gst';
+import { appAlert } from '../components/DialogProvider';
 
 export type ReportTabId =
   | 'SALE_REPORT'
@@ -250,7 +251,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ company, initialTab = 
                   const pName =
                     parties.find((p) => String(p.id) === partyFilterId)?.name || 'All-Parties';
                   const res = await window.nikibill.excel.exportPartyLedger(pName, partyVouchers);
-                  if (res) alert(`Exported ${res.count} rows to ${res.filePath}`);
+                  if (res) void appAlert(`Exported ${res.count} rows to ${res.filePath}`, { variant: 'success' });
                 }}
               >
                 <FileSpreadsheet size={14} /> Export Excel
@@ -418,7 +419,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ company, initialTab = 
                   `GSTR1-${gstr1.fp}.json`,
                   JSON.stringify(gstr1, null, 2)
                 );
-                if (path) alert(`Saved GSTR-1 JSON to ${path}`);
+                if (path) void appAlert(`Saved GSTR-1 JSON to ${path}`, { variant: 'success' });
               }}
             >
               <Download size={15} /> Export GSTR-1 JSON
@@ -468,7 +469,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ company, initialTab = 
                   `nikibill-tally-${company.id}.xml`,
                   tallyXml
                 );
-                if (path) alert(`Exported Tally XML to ${path}`);
+                if (path) void appAlert(`Exported Tally XML to ${path}`, { variant: 'success' });
               }}
             >
               <FileSpreadsheet size={15} /> Export Tally XML

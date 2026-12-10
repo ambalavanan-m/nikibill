@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_FIRM_SETTINGS,
+  DEFAULT_KEYBOARD_SHORTCUTS,
   type AstryxThemeName,
   type ColorSchemeMode,
   type Company,
@@ -58,6 +59,7 @@ import { GrowBusinessPage } from './pages/GrowBusinessPage';
 import { CommandPalette, type PaletteAction } from './components/CommandPalette';
 import { InvoicePrintPreview } from './components/InvoicePrintPreview';
 import { ModalDialog } from './components/ModalDialog';
+import { appAlert } from './components/DialogProvider';
 import { BrandLogo } from './components/BrandLogo';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
@@ -122,8 +124,6 @@ export function App() {
   const [unlocked, setUnlocked] = useState(true);
   const [lockInput, setLockInput] = useState('');
 
-  const [pinModalOpen, setPinModalOpen] = useState(false);
-  const [pinInput, setPinInput] = useState('');
   const [isMaximized, setIsMaximized] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -163,13 +163,13 @@ export function App() {
       setSearchVouchers(v);
 
       if (staffList.length > 0 && !staff) {
-        setStaff(staffList[0]);
+        setStaff({ ...staffList[0], role: 'OWNER' });
       } else if (!staff) {
         const fallback = await window.nikibill.staff.upsert({
           companyId: active.id,
-          name: 'Owner Admin',
-          username: 'admin',
-          role: 'ADMIN',
+          name: 'Owner',
+          username: 'owner',
+          role: 'OWNER',
           pin: '1234'
         });
         setStaff(fallback);
@@ -202,18 +202,79 @@ export function App() {
   }, [colorScheme]);
 
   useEffect(() => {
+    const syncMax = async () => {
+      try {
+        const max = await window.nikibill.windowControls?.isMaximized();
+        if (typeof max === 'boolean') setIsMaximized(max);
+      } catch {
+        // ignore
+      }
+    };
+    syncMax();
+    window.addEventListener('resize', syncMax);
+    return () => window.removeEventListener('resize', syncMax);
+  }, []);
+
+  useEffect(() => {
+    const shortcuts = company?.settings?.keyboardShortcuts ?? DEFAULT_KEYBOARD_SHORTCUTS;
+    const matches = (e: KeyboardEvent, combo?: string): boolean => {
+      if (!combo) return false;
+      const parts = combo
+        .split('+')
+        .map((p) => p.trim().toLowerCase())
+        .filter(Boolean);
+      if (parts.length === 0) return false;
+      const keyPart = parts[parts.length - 1];
+      const needCtrl = parts.includes('ctrl') || parts.includes('cmd');
+      const needAlt = parts.includes('alt');
+      const needShift = parts.includes('shift');
+      if ((e.ctrlKey || e.metaKey) !== needCtrl) return false;
+      if (e.altKey !== needAlt) return false;
+      if (e.shiftKey !== needShift) return false;
+      return e.key.toLowerCase() === keyPart;
+    };
+
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'f')) {
+      if (matches(e, shortcuts.quickSearch) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f')) {
         e.preventDefault();
         setPaletteOpen(true);
-      } else if (e.key === 'F2') {
+      } else if (matches(e, shortcuts.newSale)) {
+        e.preventDefault();
+        setPage('SALE');
+        setBillingVoucherType('SALE_INVOICE');
+        setBillingCreateTrigger((t) => t + 1);
+      } else if (matches(e, shortcuts.save)) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('nikibill:shortcut-save'));
+      } else if (matches(e, shortcuts.saveAndPrint)) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('nikibill:shortcut-save-print'));
+      } else if (matches(e, shortcuts.navDashboard)) {
+        e.preventDefault();
+        setPage('DASHBOARD');
+      } else if (matches(e, shortcuts.navBilling) || e.key === 'F2') {
         e.preventDefault();
         setPage('POS');
+      } else if (matches(e, shortcuts.navItems)) {
+        e.preventDefault();
+        setPage('ITEMS');
+      } else if (matches(e, shortcuts.navParties)) {
+        e.preventDefault();
+        setPage('PARTIES');
+      } else if (matches(e, shortcuts.navExpenses)) {
+        e.preventDefault();
+        setPage('EXPENSES');
+      } else if (matches(e, shortcuts.navReports)) {
+        e.preventDefault();
+        setPage('REPORTS');
+      } else if (matches(e, shortcuts.navSettings)) {
+        e.preventDefault();
+        setPage('SETTINGS');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [company?.settings?.keyboardShortcuts]);
 
   if (loadError) {
     return (
@@ -259,7 +320,7 @@ export function App() {
               setUnlocked(true);
               setLockInput('');
             } else {
-              alert('Incorrect passcode');
+              void appAlert('Incorrect passcode', { variant: 'danger' });
             }
           }}
         >
@@ -341,23 +402,14 @@ export function App() {
     }))
   ];
 
-  const handleSwitchStaffPin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const matched = await window.nikibill.staff.verifyPin(company.id, pinInput);
-    if (!matched) {
-      alert('Invalid PIN');
-      return;
-    }
-    setStaff(matched);
-    setPinInput('');
-    setPinModalOpen(false);
-  };
-
   return (
     <div className="app-root">
-      {/* TOP BAR KEPT UNTOUCHED AS REQUESTED */}
       <header className="titlebar" aria-label="Window Title Bar">
         <div className="titlebar-group">
+          <div className="titlebar-brand" title="NikiBill ERP">
+            <BrandLogo size={22} />
+            <span>NikiBill</span>
+          </div>
           <button
             type="button"
             className={`titlebar-home-btn ${page === 'DASHBOARD' ? 'active' : ''}`}
@@ -377,20 +429,6 @@ export function App() {
           <button
             type="button"
             className="titlebar-action-btn"
-            onClick={() => setPage('POS')}
-          >
-            <Store size={15} /> POS (F2)
-          </button>
-          <button
-            type="button"
-            className="titlebar-action-btn"
-            onClick={() => setPage('PURCHASE')}
-          >
-            <ShoppingCart size={15} /> Purchase
-          </button>
-          <button
-            type="button"
-            className="titlebar-action-btn"
             onClick={() => setPaletteOpen(true)}
             title="Command Palette (Ctrl+K)"
           >
@@ -403,14 +441,9 @@ export function App() {
             {company.name} • FY {company.financialYearStart.slice(2, 4)}-
             {company.financialYearEnd.slice(2, 4)}
           </span>
-          <button
-            type="button"
-            className="titlebar-action-btn"
-            onClick={() => setPinModalOpen(true)}
-            title="Switch Staff User"
-          >
-            <UserCheck size={14} /> {staff.name}
-          </button>
+          <span className="badge badge-success" title="Active Profile">
+            <UserCheck size={13} style={{ marginInlineEnd: 4 }} /> Owner
+          </span>
           <button
             type="button"
             className="titlebar-icon-btn"
@@ -471,21 +504,6 @@ export function App() {
       <div className={`app-shell ${collapsed ? 'collapsed' : ''}`}>
         {/* Collapsible Hierarchical Left Sidebar */}
         <aside className="sidebar" aria-label="Primary Navigation">
-          <div className="brand-row">
-            <div className="brand-logo">
-              <BrandLogo size={26} />
-              {!collapsed ? <span>NikiBill</span> : null}
-            </div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setCollapsed((c) => !c)}
-              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            >
-              {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-            </button>
-          </div>
-
           <div className="sidebar-nav-scroll">
             <button
               type="button"
@@ -870,7 +888,7 @@ export function App() {
                   className="sidebar-subitem"
                   onClick={async () => {
                     const res = await window.nikibill.excel.exportItems(company.id);
-                    if (res) alert(`Exported ${res.count} items to ${res.filePath}`);
+                    if (res) void appAlert(`Exported ${res.count} items to ${res.filePath}`, { variant: 'success' });
                   }}
                 >
                   <span>Export Items (.xlsx)</span>
@@ -881,13 +899,6 @@ export function App() {
                   onClick={() => setPage('SETTINGS')}
                 >
                   <span>Set Up My Business</span>
-                </button>
-                <button
-                  type="button"
-                  className="sidebar-subitem"
-                  onClick={() => setPage('SETTINGS')}
-                >
-                  <span>Accountant Access</span>
                 </button>
               </div>
             ) : null}
@@ -907,28 +918,29 @@ export function App() {
           </div>
 
           {/* Bottom Dock */}
-          {!collapsed ? (
-            <div className="sidebar-bottom-dock">
-              <button
-                type="button"
-                className="dock-promo-pill"
-                onClick={() => setReferralOpen(true)}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
-                  <Gift size={14} color="#e11d48" /> Get 1 Month Free
-                </div>
-                <div style={{ color: 'var(--ax-text-muted)', fontSize: 11 }}>
-                  Refer NikiBill to fellow merchants
-                </div>
-              </button>
+          <div className="sidebar-bottom-dock">
+            {!collapsed ? (
               <div className="dock-firm-pill">
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {company.name}
                 </span>
                 <span className="badge badge-success">ACTIVE</span>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+            <button
+              type="button"
+              className="sidebar-group-btn"
+              onClick={() => setCollapsed((c) => !c)}
+              title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              style={{ border: '1px solid var(--ax-border)' }}
+            >
+              <span className="sidebar-group-left">
+                {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+                {!collapsed ? <span>Collapse</span> : null}
+              </span>
+            </button>
+          </div>
         </aside>
 
         <main className="main-area">
@@ -973,14 +985,14 @@ export function App() {
                 className="btn btn-sale-coral btn-sm"
                 onClick={() => triggerNewSale('SALE_INVOICE')}
               >
-                <Plus size={14} /> + Add Sale
+                <Plus size={14} /> Add Sale
               </button>
               <button
                 type="button"
                 className="btn btn-purchase-blue btn-sm"
                 onClick={() => triggerNewPurchase('PURCHASE_BILL')}
               >
-                <Plus size={14} /> + Add Purchase
+                <Plus size={14} /> Add Purchase
               </button>
 
               <div style={{ position: 'relative' }}>
@@ -1036,7 +1048,7 @@ export function App() {
                     const full = await window.nikibill.voucher.get(searchVouchers[0].id);
                     setPrintVoucher(full ?? searchVouchers[0]);
                   } else {
-                    alert('No saved invoices to print yet.');
+                    void appAlert('No saved invoices to print yet.', { variant: 'warning' });
                   }
                 }}
               >
@@ -1209,44 +1221,18 @@ export function App() {
       />
 
       <ModalDialog
-        open={pinModalOpen}
-        onClose={() => setPinModalOpen(false)}
-        title="Switch Active Cashier / Staff"
-      >
-        <form onSubmit={handleSwitchStaffPin} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <p style={{ margin: 0, color: 'var(--ax-text-muted)' }}>
-            Enter 4-digit staff PIN (Demo PINs: Admin <strong>1234</strong>, Cashier{' '}
-            <strong>0000</strong>, Accountant <strong>2026</strong>).
-          </p>
-          <input
-            type="password"
-            className="input"
-            autoFocus
-            value={pinInput}
-            onChange={(e) => setPinInput(e.target.value)}
-            placeholder="Enter Staff PIN..."
-          />
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-            <button type="button" className="btn" onClick={() => setPinModalOpen(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary">
-              Verify &amp; Switch
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
-
-      <ModalDialog
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         title="NikiBill Shortcuts, Versions & Help"
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div><strong>Ctrl + F</strong> or <strong>Ctrl + K</strong> — Global Search (Parties, Invoices, Items, Settings)</div>
-          <div><strong>F2</strong> — Jump directly to Counter POS billing</div>
+          <div><strong>{(settings.keyboardShortcuts ?? DEFAULT_KEYBOARD_SHORTCUTS).quickSearch}</strong> — Quick Search / Command Palette</div>
+          <div><strong>{(settings.keyboardShortcuts ?? DEFAULT_KEYBOARD_SHORTCUTS).newSale}</strong> — New Sale</div>
+          <div><strong>{(settings.keyboardShortcuts ?? DEFAULT_KEYBOARD_SHORTCUTS).save}</strong> — Save Current Bill</div>
+          <div><strong>{(settings.keyboardShortcuts ?? DEFAULT_KEYBOARD_SHORTCUTS).saveAndPrint}</strong> — Save &amp; Print</div>
+          <div><strong>{(settings.keyboardShortcuts ?? DEFAULT_KEYBOARD_SHORTCUTS).navBilling}</strong> / <strong>F2</strong> — Counter POS</div>
           <div><strong>Barcode Scanner</strong> — Scan inside POS/Add Sale or open Continuous Scan Modal</div>
-          <div><strong>App Version:</strong> NikiBill Enterprise v0.0.1 (Offline SQLite + GST Engine)</div>
+          <div><strong>App Version:</strong> NikiBill Enterprise v0.0.2 (Offline SQLite + GST Engine)</div>
           <hr />
           <div>
             <strong>Support Helplines:</strong> +91-9333911911, +91-7795687633
@@ -1287,7 +1273,7 @@ export function App() {
           className="btn btn-primary"
           onClick={() => {
             navigator.clipboard?.writeText('NIKIBILL-PRO');
-            alert('Referral code copied!');
+            void appAlert('Referral code copied!', { variant: 'success' });
           }}
         >
           Copy Referral Code

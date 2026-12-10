@@ -3,6 +3,8 @@ name: Windows MSI Builder
 on:
   workflow_dispatch:
   push:
+    branches:
+      - master
     tags:
       - 'v*'
 
@@ -38,7 +40,7 @@ jobs:
           pnpm build
 
       - name: Package Windows MSI installer
-        run: npx electron-builder --win msi
+        run: pnpm exec electron-builder --win msi
 
       - name: Upload MSI artifact
         uses: actions/upload-artifact@v4

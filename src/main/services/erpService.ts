@@ -227,8 +227,23 @@ export function saveFirmSettings(companyId: number, settings: FirmSettings): Com
     .set({ settingsJson: JSON.stringify(settings) })
     .where(eq(companies.id, companyId))
     .run();
-  logAudit(companyId, 'Admin', 'UPDATE', 'SETTINGS', 'Firm Settings', 'Updated configuration');
+  logAudit(companyId, 'Owner', 'UPDATE', 'SETTINGS', 'Firm Settings', 'Updated configuration');
   return hydrateCompany(db.select().from(companies).where(eq(companies.id, companyId)).get()!);
+}
+
+export function deleteCompany(id: number): void {
+  const db = getDb();
+  const all = db.select().from(companies).all();
+  if (all.length <= 1) {
+    throw new Error('Cannot delete the only remaining business firm.');
+  }
+  const target = all.find((c) => c.id === id);
+  if (!target) return;
+  db.delete(companies).where(eq(companies.id, id)).run();
+  if (target.isActive) {
+    const next = all.find((c) => c.id !== id);
+    if (next) switchCompany(next.id);
+  }
 }
 
 export function listStaff(companyId: number): StaffUser[] {
@@ -249,7 +264,7 @@ export function upsertStaff(
       .set({
         name: input.name,
         username: input.username,
-        role: input.role ?? 'CASHIER',
+        role: 'OWNER',
         pin: input.pin ?? '1234',
         isActive: input.isActive ?? true
       })
@@ -263,7 +278,7 @@ export function upsertStaff(
       companyId: input.companyId,
       name: input.name,
       username: input.username,
-      role: input.role ?? 'CASHIER',
+      role: 'OWNER',
       pin: input.pin ?? '1234',
       isActive: input.isActive ?? true,
       createdAt: nowIso()
@@ -360,8 +375,12 @@ export function upsertParty(input: Partial<Party> & { companyId: number; name: s
   return created as Party;
 }
 
-export function deleteParty(id: number, deletedBy = 'Admin'): void {
+export function deleteParty(id: number, deletedBy = 'Owner'): void {
   const db = getDb();
+  const linked = db.select({ id: vouchers.id }).from(vouchers).where(eq(vouchers.partyId, id)).get();
+  if (linked) {
+    throw new Error('Cannot delete party with existing transactions. Delete their vouchers first.');
+  }
   const row = db.select().from(parties).where(eq(parties.id, id)).get();
   if (row) {
     db.insert(recycleBin)
@@ -453,6 +472,16 @@ export function upsertGodown(input: Partial<Godown> & { companyId: number; name:
   return created as Godown;
 }
 
+export function deleteGodown(id: number): void {
+  const db = getDb();
+  const row = db.select().from(godowns).where(eq(godowns.id, id)).get();
+  if (!row) return;
+  if (row.isDefault) {
+    throw new Error('Cannot delete the default godown.');
+  }
+  db.delete(godowns).where(eq(godowns.id, id)).run();
+}
+
 export function listCategories(companyId: number): ItemCategory[] {
   const db = getDb();
   const explicit = db
@@ -491,6 +520,19 @@ export function createCategory(companyId: number, name: string): ItemCategory {
   return created as ItemCategory;
 }
 
+export function updateCategory(id: number, name: string): ItemCategory {
+  const db = getDb();
+  const clean = name.trim();
+  const existing = db.select().from(itemCategories).where(eq(itemCategories.id, id)).get();
+  if (!existing) throw new Error('Category not found');
+  db.update(itemCategories).set({ name: clean }).where(eq(itemCategories.id, id)).run();
+  db.update(items)
+    .set({ category: clean })
+    .where(and(eq(items.companyId, existing.companyId), eq(items.category, existing.name)))
+    .run();
+  return { id, companyId: existing.companyId, name: clean };
+}
+
 export function deleteCategory(id: number): void {
   const db = getDb();
   if (id > 0) db.delete(itemCategories).where(eq(itemCategories.id, id)).run();
@@ -509,6 +551,20 @@ export function createUnit(companyId: number, name: string, shortCode: string): 
     .returning()
     .all();
   return created as ItemUnit;
+}
+
+export function updateUnit(id: number, name: string, shortCode: string): ItemUnit {
+  const db = getDb();
+  db.update(itemUnits)
+    .set({ name: name.trim().toUpperCase(), shortCode: shortCode.trim().toUpperCase() })
+    .where(eq(itemUnits.id, id))
+    .run();
+  return db.select().from(itemUnits).where(eq(itemUnits.id, id)).get() as ItemUnit;
+}
+
+export function deleteUnit(id: number): void {
+  const db = getDb();
+  db.delete(itemUnits).where(eq(itemUnits.id, id)).run();
 }
 
 export function listItems(companyId: number, godownId?: number | null): Item[] {
@@ -684,8 +740,12 @@ export function bulkUpdateItems(
   return updates.length;
 }
 
-export function deleteItem(id: number, deletedBy = 'Admin'): void {
+export function deleteItem(id: number, deletedBy = 'Owner'): void {
   const db = getDb();
+  const linked = db.select({ id: voucherItems.id }).from(voucherItems).where(eq(voucherItems.itemId, id)).get();
+  if (linked) {
+    throw new Error('Cannot delete item with existing transactions. Delete those vouchers first.');
+  }
   const row = db.select().from(items).where(eq(items.id, id)).get();
   if (row) {
     db.insert(recycleBin)
@@ -1335,23 +1395,145 @@ export function listVouchers(
   return rows.map((r) => mapVoucherRow(r, linesByVoucher.get(r.id) ?? []));
 }
 
-export function deleteVoucher(id: number, deletedBy = 'Admin'): void {
+function reverseVoucherEffects(db: ReturnType<typeof getDb>, v: Voucher): void {
+  const saleStockOut = ['SALE_INVOICE', 'POS_BILL', 'BILL_OF_SUPPLY', 'DELIVERY_CHALLAN', 'PURCHASE_RETURN'];
+  const purchaseStockIn = ['PURCHASE_BILL', 'SALE_RETURN'];
+  const stockDeltaSign = saleStockOut.includes(v.voucherType)
+    ? 1
+    : purchaseStockIn.includes(v.voucherType)
+      ? -1
+      : 0;
+
+  if (stockDeltaSign !== 0) {
+    for (const line of v.items) {
+      if (!line.itemId) continue;
+      const itemRow = db.select().from(items).where(eq(items.id, line.itemId)).get();
+      if (!itemRow || itemRow.type !== 'PRODUCT') continue;
+      const delta = round2(line.qty * stockDeltaSign);
+      db.update(items)
+        .set({ stockQty: sql`${items.stockQty} + ${delta}` })
+        .where(eq(items.id, line.itemId))
+        .run();
+      if (v.godownId) {
+        updateGodownStockRow(v.companyId, line.itemId, v.godownId, delta);
+      }
+    }
+  }
+
+  if (v.partyId) {
+    const salePosting = ['SALE_INVOICE', 'POS_BILL', 'BILL_OF_SUPPLY'];
+    const purchasePosting = ['PURCHASE_BILL'];
+    if (salePosting.includes(v.voucherType)) {
+      db.update(parties)
+        .set({ currentBalance: sql`${parties.currentBalance} - ${v.balanceDue}` })
+        .where(eq(parties.id, v.partyId))
+        .run();
+    } else if (purchasePosting.includes(v.voucherType)) {
+      db.update(parties)
+        .set({ currentBalance: sql`${parties.currentBalance} + ${v.balanceDue}` })
+        .where(eq(parties.id, v.partyId))
+        .run();
+    } else if (v.voucherType === 'PAYMENT_IN' || v.voucherType === 'SALE_RETURN') {
+      db.update(parties)
+        .set({ currentBalance: sql`${parties.currentBalance} + ${v.grandTotal}` })
+        .where(eq(parties.id, v.partyId))
+        .run();
+    } else if (v.voucherType === 'PAYMENT_OUT' || v.voucherType === 'PURCHASE_RETURN') {
+      db.update(parties)
+        .set({ currentBalance: sql`${parties.currentBalance} - ${v.grandTotal}` })
+        .where(eq(parties.id, v.partyId))
+        .run();
+    }
+  }
+}
+
+export function deleteVoucher(id: number, deletedBy = 'Owner'): void {
   const db = getDb();
   const v = getVoucherById(id);
   if (!v) return;
-  db.insert(recycleBin)
-    .values({
-      companyId: v.companyId,
-      entityType: 'VOUCHER',
-      entityId: v.id,
-      displayName: `${v.voucherNo} (${v.partyName})`,
-      payloadJson: JSON.stringify(v),
-      deletedBy,
-      deletedAt: nowIso()
-    })
-    .run();
-  db.delete(vouchers).where(eq(vouchers.id, id)).run();
+  const raw = getRawSqlite();
+  raw.exec('BEGIN IMMEDIATE');
+  try {
+    reverseVoucherEffects(db, v);
+    db.insert(recycleBin)
+      .values({
+        companyId: v.companyId,
+        entityType: 'VOUCHER',
+        entityId: v.id,
+        displayName: `${v.voucherNo} (${v.partyName})`,
+        payloadJson: JSON.stringify(v),
+        deletedBy,
+        deletedAt: nowIso()
+      })
+      .run();
+    db.delete(ledgerEntries).where(eq(ledgerEntries.voucherId, id)).run();
+    db.delete(vouchers).where(eq(vouchers.id, id)).run();
+    raw.exec('COMMIT');
+  } catch (err) {
+    raw.exec('ROLLBACK');
+    throw err;
+  }
   logAudit(v.companyId, deletedBy, 'DELETE', 'VOUCHER', v.voucherNo);
+}
+
+export function markVoucherPaid(
+  id: number,
+  paidAmount?: number,
+  paymentMode?: Voucher['paymentMode']
+): Voucher {
+  const db = getDb();
+  const v = getVoucherById(id);
+  if (!v) throw new Error('Voucher not found');
+  const nextPaid = round2(paidAmount ?? v.grandTotal);
+  const nextBalance = round2(Math.max(0, v.grandTotal - nextPaid));
+  const deltaPaid = round2(nextPaid - v.paidAmount);
+  const nextStatus =
+    nextBalance <= 0.01 ? 'PAID' : nextPaid > 0 ? 'PARTIAL' : 'UNPAID';
+
+  db.update(vouchers)
+    .set({
+      paidAmount: nextPaid,
+      balanceDue: nextBalance,
+      paymentMode: paymentMode ?? v.paymentMode,
+      status: nextStatus
+    })
+    .where(eq(vouchers.id, id))
+    .run();
+
+  if (v.partyId && deltaPaid !== 0) {
+    const salePosting = ['SALE_INVOICE', 'POS_BILL', 'BILL_OF_SUPPLY'];
+    const purchasePosting = ['PURCHASE_BILL'];
+    if (salePosting.includes(v.voucherType)) {
+      db.update(parties)
+        .set({ currentBalance: sql`${parties.currentBalance} - ${deltaPaid}` })
+        .where(eq(parties.id, v.partyId))
+        .run();
+    } else if (purchasePosting.includes(v.voucherType)) {
+      db.update(parties)
+        .set({ currentBalance: sql`${parties.currentBalance} + ${deltaPaid}` })
+        .where(eq(parties.id, v.partyId))
+        .run();
+    }
+  }
+  logAudit(v.companyId, 'Owner', 'UPDATE', 'VOUCHER', v.voucherNo, `Marked ${nextStatus}`);
+  return getVoucherById(id)!;
+}
+
+export function updateVoucher(
+  id: number,
+  input: CreateVoucherInput,
+  updatedBy = 'Owner'
+): Voucher {
+  const existing = getVoucherById(id);
+  if (!existing) throw new Error('Voucher not found');
+  deleteVoucher(id, updatedBy);
+  return createVoucher(
+    {
+      ...input,
+      voucherNo: input.voucherNo || existing.voucherNo
+    },
+    updatedBy
+  );
 }
 
 // ---------------- EXPENSES & CASH DRAWER ----------------
@@ -1421,6 +1603,36 @@ export function createExpense(
   return created as Expense;
 }
 
+export function updateExpense(
+  id: number,
+  input: Partial<Omit<Expense, 'id' | 'companyId' | 'expenseNo' | 'createdAt'>>
+): Expense {
+  const db = getDb();
+  const existing = db.select().from(expenses).where(eq(expenses.id, id)).get();
+  if (!existing) throw new Error('Expense not found');
+  const amount = round2(input.amount ?? existing.amount);
+  const gstRate = input.gstRate ?? existing.gstRate;
+  const gstAmount = round2((amount * gstRate) / 100);
+  const totalAmount = round2(amount + gstAmount);
+  db.update(expenses)
+    .set({
+      expenseDate: input.expenseDate ?? existing.expenseDate,
+      category: input.category ?? existing.category,
+      partyName: input.partyName ?? existing.partyName,
+      partyGstin: input.partyGstin ?? existing.partyGstin,
+      paymentMode: input.paymentMode ?? existing.paymentMode,
+      amount,
+      gstRate,
+      gstAmount,
+      totalAmount,
+      isItcEligible: input.isItcEligible ?? existing.isItcEligible,
+      notes: input.notes ?? existing.notes
+    })
+    .where(eq(expenses.id, id))
+    .run();
+  return db.select().from(expenses).where(eq(expenses.id, id)).get() as Expense;
+}
+
 export function deleteExpense(id: number): void {
   const db = getDb();
   const row = db.select().from(expenses).where(eq(expenses.id, id)).get();
@@ -1432,7 +1644,7 @@ export function deleteExpense(id: number): void {
         entityId: row.id,
         displayName: `${row.expenseNo} - ${row.category}`,
         payloadJson: JSON.stringify(row),
-        deletedBy: 'Admin',
+        deletedBy: 'Owner',
         deletedAt: nowIso()
       })
       .run();
@@ -1548,6 +1760,11 @@ export function upsertBankAccount(
   return created as BankAccount;
 }
 
+export function deleteBankAccount(id: number): void {
+  const db = getDb();
+  db.delete(bankAccounts).where(eq(bankAccounts.id, id)).run();
+}
+
 export function listCheques(companyId: number): ChequeRecord[] {
   const db = getDb();
   return db
@@ -1565,6 +1782,12 @@ export function upsertCheque(
   if (input.id) {
     db.update(cheques)
       .set({
+        direction: input.direction,
+        partyName: input.partyName,
+        chequeNo: input.chequeNo,
+        bankName: input.bankName ?? '',
+        chequeDate: input.chequeDate ?? todayStr(),
+        amount: input.amount ?? 0,
         status: input.status ?? 'PENDING',
         notes: input.notes ?? ''
       })
@@ -1589,6 +1812,11 @@ export function upsertCheque(
     .returning()
     .all();
   return created as ChequeRecord;
+}
+
+export function deleteCheque(id: number): void {
+  const db = getDb();
+  db.delete(cheques).where(eq(cheques.id, id)).run();
 }
 
 export function listLoans(companyId: number): LoanAccount[] {
@@ -1634,6 +1862,11 @@ export function upsertLoan(
     .returning()
     .all();
   return created as LoanAccount;
+}
+
+export function deleteLoan(id: number): void {
+  const db = getDb();
+  db.delete(loanAccounts).where(eq(loanAccounts.id, id)).run();
 }
 
 export function listSalesmen(companyId: number): Salesman[] {
@@ -1685,6 +1918,11 @@ export function upsertSalesman(input: Partial<Salesman> & { companyId: number; n
     .returning()
     .all();
   return created as Salesman;
+}
+
+export function deleteSalesman(id: number): void {
+  const db = getDb();
+  db.delete(salesmen).where(eq(salesmen.id, id)).run();
 }
 
 // ---------------- UTILITIES: AUDIT, RECYCLE BIN, VERIFY DATA, CLOSE FY ----------------

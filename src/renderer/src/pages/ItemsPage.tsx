@@ -24,6 +24,8 @@ import {
 } from '../../../shared/types';
 import { formatINR } from '../../../shared/gst';
 import { ModalDialog } from '../components/ModalDialog';
+import { appAlert, appConfirm, appPrompt } from '../components/DialogProvider';
+import { RowActionMenu } from '../components/RowActionMenu';
 
 interface ItemsPageProps {
   company: Company;
@@ -268,7 +270,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
 
   const handleSave = async (keepOpenForNew = false) => {
     if (!name.trim()) {
-      alert('Item Name is mandatory');
+      void appAlert('Item Name is mandatory', { variant: 'warning' });
       return;
     }
     const saved = await window.nikibill.item.upsert({
@@ -423,7 +425,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   const res = await window.nikibill.excel.importItems(company.id);
                   if (res) {
                     await load();
-                    alert(`Imported ${res.imported}, updated ${res.updated} items.`);
+                    void appAlert(`Imported ${res.imported}, updated ${res.updated} items.`, { variant: 'success' });
                   }
                 }}
               >
@@ -478,13 +480,21 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 const qty = getDisplayStock(it);
                 const isNegOrLow = it.type === 'PRODUCT' && qty <= it.minStockAlert;
                 return (
-                  <button
+                  <div
                     key={it.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     className={`master-row ${activeItem?.id === it.id ? 'active' : ''}`}
                     onClick={() => setSelectedItemId(it.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedItemId(it.id);
+                      }
+                    }}
+                    style={{ cursor: 'pointer' }}
                   >
-                    <div style={{ minWidth: 0 }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
                       <div
                         style={{
                           fontWeight: 600,
@@ -499,16 +509,66 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                         {it.category} • {it.barcode || it.sku || 'No Code'}
                       </small>
                     </div>
-                    <strong
-                      style={{
-                        color: qty < 0 ? 'var(--ax-danger)' : isNegOrLow ? 'var(--ax-warn)' : 'var(--ax-success)',
-                        fontVariantNumeric: 'tabular-nums',
-                        whiteSpace: 'nowrap'
-                      }}
-                    >
-                      {it.type === 'SERVICE' ? 'Service' : `${qty} ${it.baseUnit}`}
-                    </strong>
-                  </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <strong
+                        style={{
+                          color: qty < 0 ? 'var(--ax-danger)' : isNegOrLow ? 'var(--ax-warn)' : 'var(--ax-success)',
+                          fontVariantNumeric: 'tabular-nums',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        {it.type === 'SERVICE' ? 'Service' : `${qty} ${it.baseUnit}`}
+                      </strong>
+                      <RowActionMenu
+                        ariaLabel={`Actions for ${it.name}`}
+                        actions={[
+                          {
+                            label: 'Edit',
+                            icon: <Pencil size={14} />,
+                            onClick: () => openEdit(it)
+                          },
+                          {
+                            label: 'Adjust Stock',
+                            icon: <SlidersHorizontal size={14} />,
+                            onClick: () => {
+                              setSelectedItemId(it.id);
+                              setAdjType('ADD');
+                              setAdjQty(1);
+                              setAdjPrice(it.purchasePrice);
+                              setAdjNotes('');
+                              setAdjustOpen(true);
+                            }
+                          },
+                          {
+                            label: 'Show Barcode',
+                            icon: <Barcode size={14} />,
+                            onClick: () => setBarcodeItem(it)
+                          },
+                          {
+                            label: 'Delete',
+                            icon: <Trash2 size={14} />,
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await appConfirm(`Delete item "${it.name}"?`, {
+                                title: 'Confirm Delete',
+                                variant: 'danger',
+                                confirmText: 'Delete'
+                              });
+                              if (!ok) return;
+                              try {
+                                await window.nikibill.item.delete(it.id, 'Owner');
+                                await load();
+                              } catch (err) {
+                                await appAlert(err instanceof Error ? err.message : String(err), {
+                                  variant: 'danger'
+                                });
+                              }
+                            }
+                          }
+                        ]}
+                      />
+                    </div>
+                  </div>
                 );
               })}
               {filteredItems.length === 0 ? (
@@ -560,7 +620,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                               navigator.clipboard?.writeText(
                                 `${activeItem.name} | Rate: ₹${activeItem.salePrice} | Stock: ${activeItem.stockQty} ${activeItem.baseUnit}`
                               );
-                              alert('Item details copied to clipboard!');
+                              void appAlert('Item details copied to clipboard!', { variant: 'success' });
                             }}
                           >
                             <Share2 size={14} />
@@ -592,8 +652,20 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                         className="btn btn-sm btn-danger"
                         title="Delete to Recycle Bin"
                         onClick={async () => {
-                          await window.nikibill.item.delete(activeItem.id);
-                          await load();
+                          const ok = await appConfirm(`Delete item "${activeItem.name}"?`, {
+                            title: 'Confirm Delete',
+                            variant: 'danger',
+                            confirmText: 'Delete'
+                          });
+                          if (!ok) return;
+                          try {
+                            await window.nikibill.item.delete(activeItem.id, 'Owner');
+                            await load();
+                          } catch (err) {
+                            await appAlert(err instanceof Error ? err.message : String(err), {
+                              variant: 'danger'
+                            });
+                          }
                         }}
                       >
                         <Trash2 size={14} />
@@ -765,16 +837,39 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                     <td className="num">{c.itemCount ?? 0}</td>
                     <td>
                       {c.id > 0 ? (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={async () => {
-                            await window.nikibill.category.delete(c.id);
-                            await load();
-                          }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                        <RowActionMenu
+                          ariaLabel={`Actions for ${c.name}`}
+                          actions={[
+                            {
+                              label: 'Rename',
+                              icon: <Pencil size={14} />,
+                              onClick: async () => {
+                                const next = await appPrompt('Rename category:', {
+                                  title: 'Rename Category',
+                                  defaultValue: c.name
+                                });
+                                if (!next || !next.trim()) return;
+                                await window.nikibill.category.update(c.id, next.trim());
+                                await load();
+                              }
+                            },
+                            {
+                              label: 'Delete',
+                              icon: <Trash2 size={14} />,
+                              danger: true,
+                              onClick: async () => {
+                                const ok = await appConfirm(`Delete category "${c.name}"?`, {
+                                  title: 'Confirm Delete',
+                                  variant: 'danger',
+                                  confirmText: 'Delete'
+                                });
+                                if (!ok) return;
+                                await window.nikibill.category.delete(c.id);
+                                await load();
+                              }
+                            }
+                          ]}
+                        />
                       ) : null}
                     </td>
                   </tr>
@@ -827,6 +922,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                 <tr>
                   <th>Unit Name</th>
                   <th>Short Code</th>
+                  <th style={{ width: 64 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -834,6 +930,46 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   <tr key={u.id}>
                     <td><strong>{u.name}</strong></td>
                     <td><span className="badge badge-info">{u.shortCode}</span></td>
+                    <td>
+                      <RowActionMenu
+                        ariaLabel={`Actions for ${u.name}`}
+                        actions={[
+                          {
+                            label: 'Edit',
+                            icon: <Pencil size={14} />,
+                            onClick: async () => {
+                              const nextName = await appPrompt('Edit unit name:', {
+                                title: 'Edit Unit',
+                                defaultValue: u.name
+                              });
+                              if (!nextName || !nextName.trim()) return;
+                              const nextCode = await appPrompt('Edit short code:', {
+                                title: 'Edit Unit Code',
+                                defaultValue: u.shortCode
+                              });
+                              if (!nextCode || !nextCode.trim()) return;
+                              await window.nikibill.unit.update(u.id, nextName.trim(), nextCode.trim());
+                              await load();
+                            }
+                          },
+                          {
+                            label: 'Delete',
+                            icon: <Trash2 size={14} />,
+                            danger: true,
+                            onClick: async () => {
+                              const ok = await appConfirm(`Delete unit "${u.name}"?`, {
+                                title: 'Confirm Delete',
+                                variant: 'danger',
+                                confirmText: 'Delete'
+                              });
+                              if (!ok) return;
+                              await window.nikibill.unit.delete(u.id);
+                              await load();
+                            }
+                          }
+                        ]}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -889,6 +1025,7 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                   <th>Code</th>
                   <th>Address</th>
                   <th>Default</th>
+                  <th style={{ width: 64 }}>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -898,6 +1035,59 @@ export const ItemsPage: React.FC<ItemsPageProps> = ({
                     <td>{g.code}</td>
                     <td>{g.address || '—'}</td>
                     <td>{g.isDefault ? <span className="badge badge-success">DEFAULT</span> : '—'}</td>
+                    <td>
+                      <RowActionMenu
+                        ariaLabel={`Actions for ${g.name}`}
+                        actions={[
+                          {
+                            label: 'Rename',
+                            icon: <Pencil size={14} />,
+                            onClick: async () => {
+                              const nextName = await appPrompt('Godown name:', {
+                                title: 'Edit Godown',
+                                defaultValue: g.name
+                              });
+                              if (!nextName || !nextName.trim()) return;
+                              await window.nikibill.godown.upsert({
+                                id: g.id,
+                                companyId: company.id,
+                                name: nextName.trim(),
+                                code: g.code,
+                                address: g.address,
+                                isDefault: g.isDefault
+                              });
+                              await load();
+                            }
+                          },
+                          ...(!g.isDefault
+                            ? [
+                                {
+                                  label: 'Delete',
+                                  icon: <Trash2 size={14} />,
+                                  danger: true,
+                                  onClick: async () => {
+                                    const ok = await appConfirm(`Delete godown "${g.name}"?`, {
+                                      title: 'Confirm Delete',
+                                      variant: 'danger',
+                                      confirmText: 'Delete'
+                                    });
+                                    if (!ok) return;
+                                    try {
+                                      await window.nikibill.godown.delete(g.id);
+                                      await load();
+                                    } catch (err) {
+                                      await appAlert(
+                                        err instanceof Error ? err.message : String(err),
+                                        { variant: 'danger' }
+                                      );
+                                    }
+                                  }
+                                }
+                              ]
+                            : [])
+                        ]}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>

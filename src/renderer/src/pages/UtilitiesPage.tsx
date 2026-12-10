@@ -28,6 +28,7 @@ import type {
   Salesman
 } from '../../../shared/types';
 import { formatINR } from '../../../shared/gst';
+import { appAlert } from '../components/DialogProvider';
 
 export type UtilityTabId =
   | 'IMPORT_ITEMS'
@@ -96,7 +97,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
   const printBarcodeLabels = () => {
     const chosen = items.filter((i) => selectedBarcodeIds.includes(i.id));
     if (chosen.length === 0) {
-      alert('Select at least one item to print barcode stickers.');
+      void appAlert('Select at least one item to print barcode stickers.', { variant: 'warning' });
       return;
     }
     const cards = chosen
@@ -184,7 +185,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
                   }
                   setBatchCodes('');
                   await load();
-                  alert(`Imported ${count} items from barcode batch.`);
+                  void appAlert(`Imported ${count} items from barcode batch.`, { variant: 'success' });
                 }}
               >
                 Import Barcode Batch
@@ -205,7 +206,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
                   const res = await window.nikibill.excel.importItems(company.id);
                   if (res) {
                     await load();
-                    alert(`Imported ${res.imported} new items, updated ${res.updated}, skipped ${res.skipped}.`);
+                    void appAlert(`Imported ${res.imported} new items, updated ${res.updated}, skipped ${res.skipped}.`, { variant: 'success' });
                   }
                 }}
               >
@@ -216,7 +217,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
                 className="btn"
                 onClick={async () => {
                   const res = await window.nikibill.excel.exportItems(company.id);
-                  if (res) alert(`Exported ${res.count} items to ${res.filePath}`);
+                  if (res) void appAlert(`Exported ${res.count} items to ${res.filePath}`, { variant: 'success' });
                 }}
               >
                 <FileSpreadsheet size={15} /> Export Items (Export Items.xlsx)
@@ -239,7 +240,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
                     'TEXTILE_GARMENTS'
                   );
                   await load();
-                  alert(`Added ${res.imported} Textile & Garment items (${res.skipped} already existed).`);
+                  void appAlert(`Added ${res.imported} Textile & Garment items (${res.skipped} already existed).`, { variant: 'success' });
                 }}
               >
                 Load Textile &amp; Garments Preset
@@ -253,7 +254,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
                     'GROCERY_SUPERMARKET'
                   );
                   await load();
-                  alert(`Added ${res.imported} Grocery & Supermarket items (${res.skipped} already existed).`);
+                  void appAlert(`Added ${res.imported} Grocery & Supermarket items (${res.skipped} already existed).`, { variant: 'success' });
                 }}
               >
                 Load Grocery &amp; Supermarket Preset
@@ -263,7 +264,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
 
           <div className="card" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" className="btn" onClick={onNavigateSettings}>
-              <UserCog size={15} /> Set Up My Business &amp; Accountant Access
+              <UserCog size={15} /> Set Up My Business &amp; Settings
             </button>
           </div>
         </div>
@@ -280,13 +281,13 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
                   ...patch
                 }));
                 if (payload.length === 0) {
-                  alert('No rows modified.');
+                  void appAlert('No rows modified.', { variant: 'info' });
                   return;
                 }
                 const count = await window.nikibill.item.bulkUpdate(payload);
                 setEditedRows({});
                 await load();
-                alert(`Updated ${count} items.`);
+                void appAlert(`Updated ${count} items.`, { variant: 'success' });
               }}
             >
               Save Bulk Changes ({Object.keys(editedRows).length})
@@ -446,7 +447,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
             className="btn btn-primary"
             onClick={async () => {
               const res = await window.nikibill.excel.importParties(company.id);
-              if (res) alert(`Imported ${res.imported}, updated ${res.updated} parties.`);
+              if (res) void appAlert(`Imported ${res.imported}, updated ${res.updated} parties.`, { variant: 'success' });
             }}
           >
             <Upload size={15} /> Choose Excel / CSV File
@@ -463,7 +464,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
                 const res = await window.nikibill.excel.importTallyXml(company.id);
                 if (res) {
                   await load();
-                  alert(`Imported ${res.imported} masters from Tally XML.`);
+                  void appAlert(`Imported ${res.imported} masters from Tally XML.`, { variant: 'success' });
                 }
               }}
             >
@@ -475,7 +476,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
               onClick={async () => {
                 const xml = await window.nikibill.report.tallyXml(company.id);
                 const p = await window.nikibill.file.saveText(`tally-export-${company.id}.xml`, xml);
-                if (p) alert(`Exported Tally XML to ${p}`);
+                if (p) void appAlert(`Exported Tally XML to ${p}`, { variant: 'success' });
               }}
             >
               <FileSpreadsheet size={15} /> Exports To Tally (.xml)
@@ -653,7 +654,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
               className="btn btn-primary"
               onClick={async () => {
                 const path = await window.nikibill.db.autoBackupNow();
-                alert(`Auto backup created at:\n${path}`);
+                void appAlert(`Auto backup created at:\n${path}`, { variant: 'success' });
               }}
             >
               <DatabaseBackup size={15} /> Run Auto Backup Now
@@ -663,7 +664,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
               className="btn"
               onClick={async () => {
                 const path = await window.nikibill.db.backup();
-                if (path) alert(`Saved backup to:\n${path}`);
+                if (path) void appAlert(`Saved backup to:\n${path}`, { variant: 'success' });
               }}
             >
               Save Backup to Custom Location...
@@ -724,7 +725,7 @@ export const UtilitiesPage: React.FC<UtilitiesPageProps> = ({
               onClick={async () => {
                 await window.nikibill.company.closeFy(company.id, nextFyStart, nextFyEnd);
                 await onCompanyUpdated();
-                alert('Financial year rolled forward successfully.');
+                void appAlert('Financial year rolled forward successfully.', { variant: 'success' });
               }}
             >
               Close Current FY &amp; Roll Forward

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FileCheck, ScanText, Upload } from 'lucide-react';
 import type { Company, OcrParsedBill } from '../../../shared/types';
 import { formatINR } from '../../../shared/gst';
+import { appAlert } from '../components/DialogProvider';
 
 interface OcrScannerPageProps {
   company: Company;
@@ -74,7 +75,7 @@ export const OcrScannerPage: React.FC<OcrScannerPageProps> = ({ company, onDraft
               }
             ]
     });
-    alert('Purchase Bill created from scanned receipt!');
+    void appAlert('Purchase Bill created from scanned receipt!', { variant: 'success' });
     onDraftCreated();
   };
 

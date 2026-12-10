@@ -5,6 +5,7 @@ import { ModalDialog } from './ModalDialog';
 export interface PaletteAction {
   id: string;
   label: string;
+  category?: string;
   hint?: string;
   run: () => void;
 }
@@ -22,25 +23,34 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
     if (open) setQuery('');
   }, [open]);
 
-  const filtered = actions.filter(
-    (a) =>
-      a.label.toLowerCase().includes(query.toLowerCase()) ||
-      (a.hint ?? '').toLowerCase().includes(query.toLowerCase())
-  );
+  const q = query.trim().toLowerCase();
+  const filtered = actions
+    .filter(
+      (a) =>
+        !q ||
+        a.label.toLowerCase().includes(q) ||
+        (a.hint ?? '').toLowerCase().includes(q) ||
+        (a.category ?? '').toLowerCase().includes(q)
+    )
+    .slice(0, 40);
 
   return (
-    <ModalDialog open={open} onClose={onClose} title="Quick Command Palette (Ctrl+K)">
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      title="Search Transactions or Open Anything (Ctrl+F / Ctrl+K)"
+    >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <Search size={16} />
         <input
           className="input"
           autoFocus
-          placeholder="Jump to Sale, POS, Parties, Items, GSTR-1, Settings..."
+          placeholder="Search parties, invoices, items, reports, or settings..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 340, overflowY: 'auto' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 360, overflowY: 'auto' }}>
         {filtered.map((a) => (
           <button
             key={a.id}
@@ -52,7 +62,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
               onClose();
             }}
           >
-            <span>{a.label}</span>
+            <span>
+              {a.category ? (
+                <span className="badge badge-info" style={{ marginInlineEnd: 8 }}>
+                  {a.category}
+                </span>
+              ) : null}
+              {a.label}
+            </span>
             {a.hint ? (
               <span style={{ fontSize: 12, color: 'var(--ax-text-muted)' }}>{a.hint}</span>
             ) : null}
@@ -60,7 +77,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, a
         ))}
         {filtered.length === 0 ? (
           <div style={{ padding: 16, textAlign: 'center', color: 'var(--ax-text-muted)' }}>
-            No matching commands
+            No matching results
           </div>
         ) : null}
       </div>

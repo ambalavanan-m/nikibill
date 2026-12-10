@@ -90,7 +90,8 @@ export function calculateLineItem(
   item: VoucherItemInput,
   companyStateCode: string,
   placeOfSupplyCode: string,
-  isTaxExemptVoucher = false
+  isTaxExemptVoucher = false,
+  extraProRataDiscount = 0
 ): VoucherItemCalculated {
   const qty = new Decimal(item.qty || 0);
   const rate = new Decimal(item.rate || 0);
@@ -99,8 +100,13 @@ export function calculateLineItem(
   const cessRate = isTaxExemptVoucher ? new Decimal(0) : new Decimal(item.cessRate || 0);
 
   const gross = qty.mul(rate);
-  const discountAmount = gross.mul(discPct).div(100);
-  const net = gross.sub(discountAmount);
+  const explicitDiscAmt = item.discountAmount && item.discountAmount > 0 && discPct.eq(0)
+    ? new Decimal(item.discountAmount)
+    : gross.mul(discPct).div(100);
+  const lineDiscount = Decimal.min(gross, explicitDiscAmt);
+  const afterLineNet = gross.sub(lineDiscount);
+  const extraDisc = Decimal.min(afterLineNet, new Decimal(extraProRataDiscount || 0));
+  const net = afterLineNet.sub(extraDisc);
 
   const totalTaxPct = taxRate.add(cessRate);
   let taxableAmount: Decimal;
@@ -130,7 +136,7 @@ export function calculateLineItem(
   return {
     ...item,
     taxableAmount: round2(taxableAmount),
-    discountAmount: round2(discountAmount),
+    discountAmount: round2(lineDiscount.add(extraDisc)),
     cgstAmount: round2(cgstAmount),
     sgstAmount: round2(sgstAmount),
     igstAmount: round2(igstAmount),
@@ -144,11 +150,36 @@ export function calculateVoucherTotals(
   companyStateCode: string,
   placeOfSupplyCode: string,
   isTaxExemptVoucher = false,
-  roundOff = 0
+  roundOff = 0,
+  invoiceDiscountPercent = 0,
+  invoiceDiscountAmount = 0,
+  autoRoundOffNearest = 0
 ) {
-  const calculated = items.map((item) =>
-    calculateLineItem(item, companyStateCode, placeOfSupplyCode, isTaxExemptVoucher)
+  // First pass without invoice-level discount to determine pro-rata weights
+  const preLines = items.map((item) =>
+    calculateLineItem(item, companyStateCode, placeOfSupplyCode, isTaxExemptVoucher, 0)
   );
+  const preNetSum = preLines.reduce((acc, it) => {
+    const gross = new Decimal(it.qty || 0).mul(it.rate || 0);
+    return acc.add(gross.sub(it.discountAmount));
+  }, new Decimal(0));
+
+  let totalInvoiceDiscount = new Decimal(invoiceDiscountAmount || 0);
+  if (invoiceDiscountPercent > 0 && preNetSum.gt(0)) {
+    totalInvoiceDiscount = preNetSum.mul(invoiceDiscountPercent).div(100);
+  }
+  totalInvoiceDiscount = Decimal.min(preNetSum, totalInvoiceDiscount);
+
+  const calculated = items.map((item, idx) => {
+    let proRata = 0;
+    if (totalInvoiceDiscount.gt(0) && preNetSum.gt(0)) {
+      const lineNet = new Decimal(item.qty || 0)
+        .mul(item.rate || 0)
+        .sub(preLines[idx].discountAmount);
+      proRata = totalInvoiceDiscount.mul(lineNet).div(preNetSum).toNumber();
+    }
+    return calculateLineItem(item, companyStateCode, placeOfSupplyCode, isTaxExemptVoucher, proRata);
+  });
 
   const subtotal = round2(
     calculated.reduce((acc, i) => acc.add(i.taxableAmount), new Decimal(0))
@@ -168,30 +199,111 @@ export function calculateVoucherTotals(
   const totalCess = round2(
     calculated.reduce((acc, i) => acc.add(i.cessAmount), new Decimal(0))
   );
-  const rawTotal = new Decimal(subtotal)
+
+  const beforeRound = new Decimal(subtotal)
     .add(totalCgst)
     .add(totalSgst)
     .add(totalIgst)
-    .add(totalCess)
-    .add(roundOff);
+    .add(totalCess);
+
+  let appliedRoundOff = new Decimal(roundOff || 0);
+  if (autoRoundOffNearest > 0) {
+    const rounded = beforeRound
+      .div(autoRoundOffNearest)
+      .toDecimalPlaces(0, Decimal.ROUND_HALF_UP)
+      .mul(autoRoundOffNearest);
+    appliedRoundOff = rounded.sub(beforeRound);
+  }
+
+  const rawTotal = beforeRound.add(appliedRoundOff);
+
+  const mrpSavings = round2(
+    calculated.reduce((acc, i) => {
+      const mrpVal = new Decimal(i.mrp || 0);
+      const rateVal = new Decimal(i.rate || 0);
+      const qtyVal = new Decimal(i.qty || 0);
+      const diff = mrpVal.gt(rateVal) ? mrpVal.sub(rateVal).mul(qtyVal) : new Decimal(0);
+      return acc.add(diff);
+    }, new Decimal(0))
+  );
 
   return {
     items: calculated,
     subtotal,
     totalDiscount,
+    invoiceDiscountApplied: round2(totalInvoiceDiscount),
     totalCgst,
     totalSgst,
     totalIgst,
     totalCess,
-    grandTotal: round2(rawTotal)
+    roundOff: round2(appliedRoundOff),
+    grandTotal: round2(rawTotal),
+    youSaved: round2(new Decimal(mrpSavings).add(totalDiscount))
   };
 }
 
-export function formatINR(amount: number): string {
+export function formatINR(amount: number, decimals = 2): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
   }).format(amount || 0);
+}
+
+const ONES = [
+  '',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+  'Eleven',
+  'Twelve',
+  'Thirteen',
+  'Fourteen',
+  'Fifteen',
+  'Sixteen',
+  'Seventeen',
+  'Eighteen',
+  'Nineteen'
+];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+function twoDigitsToWords(n: number): string {
+  if (n < 20) return ONES[n];
+  return TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : '');
+}
+
+function intToIndianWords(num: number): string {
+  if (num === 0) return 'Zero';
+  const parts: string[] = [];
+  const crore = Math.floor(num / 10000000);
+  const lakh = Math.floor((num % 10000000) / 100000);
+  const thousand = Math.floor((num % 100000) / 1000);
+  const hundred = Math.floor((num % 1000) / 100);
+  const rest = num % 100;
+
+  if (crore > 0) parts.push(`${intToIndianWords(crore)} Crore`);
+  if (lakh > 0) parts.push(`${twoDigitsToWords(lakh)} Lakh`);
+  if (thousand > 0) parts.push(`${twoDigitsToWords(thousand)} Thousand`);
+  if (hundred > 0) parts.push(`${ONES[hundred]} Hundred`);
+  if (rest > 0) parts.push(twoDigitsToWords(rest));
+  return parts.join(' ').trim();
+}
+
+export function amountInWordsINR(amount: number): string {
+  const abs = Math.abs(amount || 0);
+  const rupees = Math.floor(abs);
+  const paise = Math.round((abs - rupees) * 100);
+  const rupeeWords = `${intToIndianWords(rupees)} Rupees`;
+  if (paise > 0) {
+    return `${rupeeWords} and ${twoDigitsToWords(paise)} Paise Only`;
+  }
+  return `${rupeeWords} Only`;
 }

@@ -1,0 +1,18 @@
+NIKIBILL ENTERPRISE POS, GST BILLING & ACCOUNTING SOFTWARE
+END USER LICENSE AGREEMENT (EULA)
+
+Copyright (c) 2026 CraftPOS Architects. All rights reserved.
+
+1. GRANT OF LICENSE
+You are granted a non-exclusive, non-transferable license to install and use NikiBill on your Windows computer(s) for business billing, inventory management, and accounting purposes.
+
+2. LOCAL DATA & PRIVACY
+NikiBill stores your business data (companies, parties, items, invoices, ledgers, and backups) locally on your device in an offline SQLite database. You are solely responsible for maintaining regular backups of your database.
+
+3. RESTRICTIONS
+You may not reverse engineer, decompile, disassemble, or redistribute this software without prior written authorization from the publisher.
+
+4. DISCLAIMER OF WARRANTY
+This software is provided "AS IS" without warranty of any kind. While NikiBill assists with GST calculations, GSTR-1/GSTR-3B summaries, and accounting ledgers, you are responsible for verifying tax filings with your Chartered Accountant or tax advisor.
+
+By clicking "I Agree" or proceeding with installation, you accept the terms of this License Agreement.

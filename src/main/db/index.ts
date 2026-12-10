@@ -2,8 +2,9 @@ import { app } from 'electron';
 import { join } from 'path';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import * as schema from './schema';
-import { count } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { createDrizzleNodeSqlite, NodeSqliteDatabase } from './sqliteCompat';
+import { DEFAULT_FIRM_SETTINGS } from '../../shared/types';
 
 let sqlite: NodeSqliteDatabase | null = null;
 let dbInstance: BetterSQLite3Database<typeof schema> | null = null;
@@ -11,6 +12,99 @@ let dbInstance: BetterSQLite3Database<typeof schema> | null = null;
 export function getDbPath(): string {
   const userData = app.getPath('userData');
   return join(userData, 'nikibill.db');
+}
+
+function ensureColumn(
+  raw: NodeSqliteDatabase,
+  tableName: string,
+  colName: string,
+  colDefSql: string
+): void {
+  const cols = raw.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === colName)) {
+    raw.exec(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDefSql}`);
+  }
+}
+
+export function ensureCompanyDefaults(
+  db: BetterSQLite3Database<typeof schema>,
+  companyId: number
+): void {
+  const now = new Date().toISOString();
+  const existingGodowns = db
+    .select()
+    .from(schema.godowns)
+    .where(eq(schema.godowns.companyId, companyId))
+    .all();
+  let mainGodownId: number;
+  if (existingGodowns.length === 0) {
+    const [g] = db
+      .insert(schema.godowns)
+      .values({
+        companyId,
+        name: 'Main Godown',
+        code: 'MAIN',
+        address: '',
+        isDefault: true,
+        createdAt: now
+      })
+      .returning()
+      .all();
+    mainGodownId = g.id;
+  } else {
+    mainGodownId = (existingGodowns.find((g) => g.isDefault) ?? existingGodowns[0]).id;
+  }
+
+  const existingUnits = db
+    .select()
+    .from(schema.itemUnits)
+    .where(eq(schema.itemUnits.companyId, companyId))
+    .all();
+  if (existingUnits.length === 0) {
+    db.insert(schema.itemUnits)
+      .values([
+        { companyId, name: 'PIECES', shortCode: 'PCS' },
+        { companyId, name: 'METERS', shortCode: 'METERS' },
+        { companyId, name: 'NUMBERS', shortCode: 'NUMBERS' },
+        { companyId, name: 'BOX', shortCode: 'BOX' },
+        { companyId, name: 'KILOGRAMS', shortCode: 'KG' },
+        { companyId, name: 'PACKETS', shortCode: 'PKT' },
+        { companyId, name: 'REAM', shortCode: 'REAM' }
+      ])
+      .run();
+  }
+
+  // Ensure every item has an item_godown_stock row for Main Godown if none exists
+  const companyItems = db
+    .select()
+    .from(schema.items)
+    .where(eq(schema.items.companyId, companyId))
+    .all();
+  const existingStocks = db
+    .select()
+    .from(schema.itemGodownStock)
+    .where(eq(schema.itemGodownStock.companyId, companyId))
+    .all();
+  const stockItemSet = new Set(existingStocks.map((s) => s.itemId));
+  for (const it of companyItems) {
+    if (!stockItemSet.has(it.id)) {
+      const targetGodown = it.godownId ?? mainGodownId;
+      db.insert(schema.itemGodownStock)
+        .values({
+          companyId,
+          itemId: it.id,
+          godownId: targetGodown,
+          qty: it.stockQty
+        })
+        .run();
+      if (!it.godownId) {
+        db.update(schema.items)
+          .set({ godownId: targetGodown })
+          .where(eq(schema.items.id, it.id))
+          .run();
+      }
+    }
+  }
 }
 
 export function initDatabase(): BetterSQLite3Database<typeof schema> {
@@ -21,8 +115,11 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
   sqlite.pragma('synchronous = NORMAL');
+  sqlite.pragma('cache_size = -16000');
+  sqlite.pragma('temp_store = MEMORY');
+  sqlite.pragma('busy_timeout = 5000');
+  sqlite.pragma('wal_autocheckpoint = 1000');
 
-  // Create tables idempotently
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS companies (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -43,6 +140,8 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       financial_year_end TEXT NOT NULL DEFAULT '2027-03-31',
       invoice_prefix TEXT NOT NULL DEFAULT 'INV',
       default_template TEXT NOT NULL DEFAULT 'MODERN_A4',
+      logo_data_url TEXT NOT NULL DEFAULT '',
+      settings_json TEXT NOT NULL DEFAULT '{}',
       is_active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
@@ -73,7 +172,37 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       opening_balance REAL NOT NULL DEFAULT 0,
       credit_limit REAL NOT NULL DEFAULT 0,
       current_balance REAL NOT NULL DEFAULT 0,
+      loyalty_points REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'ACTIVE',
+      reminder_days INTEGER NOT NULL DEFAULT 7,
+      custom_field_1 TEXT NOT NULL DEFAULT '',
+      custom_field_2 TEXT NOT NULL DEFAULT '',
+      custom_field_3 TEXT NOT NULL DEFAULT '',
+      custom_field_4 TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS godowns (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      code TEXT NOT NULL DEFAULT 'MAIN',
+      address TEXT NOT NULL DEFAULT '',
+      is_default INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS item_categories (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS item_units (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      short_code TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS items (
@@ -90,8 +219,13 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       conversion_rate REAL NOT NULL DEFAULT 1,
       sale_price REAL NOT NULL DEFAULT 0,
       wholesale_price REAL NOT NULL DEFAULT 0,
+      min_wholesale_qty REAL NOT NULL DEFAULT 1,
       purchase_price REAL NOT NULL DEFAULT 0,
       mrp REAL NOT NULL DEFAULT 0,
+      mrp_discount_sale_pct REAL NOT NULL DEFAULT 0,
+      mrp_discount_wholesale_pct REAL NOT NULL DEFAULT 0,
+      sale_discount_value REAL NOT NULL DEFAULT 0,
+      sale_discount_type TEXT NOT NULL DEFAULT 'PERCENT',
       tax_rate REAL NOT NULL DEFAULT 18,
       cess_rate REAL NOT NULL DEFAULT 0,
       tax_inclusive INTEGER NOT NULL DEFAULT 0,
@@ -99,6 +233,38 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       min_stock_alert REAL NOT NULL DEFAULT 5,
       batch_no TEXT NOT NULL DEFAULT '',
       expiry_date TEXT NOT NULL DEFAULT '',
+      mfg_date TEXT NOT NULL DEFAULT '',
+      size TEXT NOT NULL DEFAULT '',
+      model_no TEXT NOT NULL DEFAULT '',
+      serial_no TEXT NOT NULL DEFAULT '',
+      location_shelf TEXT NOT NULL DEFAULT '',
+      opening_stock_date TEXT NOT NULL DEFAULT '',
+      godown_id INTEGER,
+      image_data_url TEXT NOT NULL DEFAULT '',
+      online_store_enabled INTEGER NOT NULL DEFAULT 0,
+      online_store_description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS item_godown_stock (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+      godown_id INTEGER NOT NULL REFERENCES godowns(id) ON DELETE CASCADE,
+      qty REAL NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS stock_adjustments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+      godown_id INTEGER,
+      godown_name TEXT NOT NULL DEFAULT 'Main Godown',
+      adjustment_type TEXT NOT NULL DEFAULT 'ADD',
+      qty REAL NOT NULL DEFAULT 0,
+      price_per_unit REAL NOT NULL DEFAULT 0,
+      date TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL
     );
 
@@ -108,14 +274,24 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       voucher_type TEXT NOT NULL,
       voucher_no TEXT NOT NULL,
       voucher_date TEXT NOT NULL,
+      invoice_time TEXT NOT NULL DEFAULT '',
       due_date TEXT NOT NULL DEFAULT '',
       party_id INTEGER REFERENCES parties(id) ON DELETE SET NULL,
       party_name TEXT NOT NULL,
+      party_phone TEXT NOT NULL DEFAULT '',
       party_gstin TEXT NOT NULL DEFAULT '',
+      billing_address TEXT NOT NULL DEFAULT '',
+      shipping_address TEXT NOT NULL DEFAULT '',
       place_of_supply_code TEXT NOT NULL DEFAULT '27',
+      godown_id INTEGER,
+      godown_name TEXT NOT NULL DEFAULT 'Main Godown',
+      salesman_id INTEGER,
+      salesman_name TEXT NOT NULL DEFAULT '',
       payment_mode TEXT NOT NULL DEFAULT 'CASH',
       subtotal REAL NOT NULL DEFAULT 0,
       total_discount REAL NOT NULL DEFAULT 0,
+      invoice_discount_percent REAL NOT NULL DEFAULT 0,
+      invoice_discount_amount REAL NOT NULL DEFAULT 0,
       total_cgst REAL NOT NULL DEFAULT 0,
       total_sgst REAL NOT NULL DEFAULT 0,
       total_igst REAL NOT NULL DEFAULT 0,
@@ -130,8 +306,11 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       balance_due REAL NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'PAID',
       notes TEXT NOT NULL DEFAULT '',
+      terms_and_conditions TEXT NOT NULL DEFAULT '',
       reference_no TEXT NOT NULL DEFAULT '',
       converted_from_id INTEGER,
+      custom_columns_json TEXT NOT NULL DEFAULT '[]',
+      attachments_json TEXT NOT NULL DEFAULT '[]',
       created_by TEXT NOT NULL DEFAULT 'Admin',
       created_at TEXT NOT NULL
     );
@@ -144,6 +323,8 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       hsn_sac TEXT NOT NULL DEFAULT '',
       unit TEXT NOT NULL DEFAULT 'PCS',
       qty REAL NOT NULL DEFAULT 1,
+      free_qty REAL NOT NULL DEFAULT 0,
+      mrp REAL NOT NULL DEFAULT 0,
       rate REAL NOT NULL DEFAULT 0,
       discount_percent REAL NOT NULL DEFAULT 0,
       discount_amount REAL NOT NULL DEFAULT 0,
@@ -155,7 +336,15 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       sgst_amount REAL NOT NULL DEFAULT 0,
       igst_amount REAL NOT NULL DEFAULT 0,
       cess_amount REAL NOT NULL DEFAULT 0,
-      line_total REAL NOT NULL DEFAULT 0
+      line_total REAL NOT NULL DEFAULT 0,
+      batch_no TEXT NOT NULL DEFAULT '',
+      expiry_date TEXT NOT NULL DEFAULT '',
+      mfg_date TEXT NOT NULL DEFAULT '',
+      size TEXT NOT NULL DEFAULT '',
+      model_no TEXT NOT NULL DEFAULT '',
+      serial_no TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      custom_values_json TEXT NOT NULL DEFAULT '{}'
     );
 
     CREATE TABLE IF NOT EXISTS ledger_entries (
@@ -204,10 +393,155 @@ export function initDatabase(): BetterSQLite3Database<typeof schema> {
       status TEXT NOT NULL DEFAULT 'OPEN',
       notes TEXT NOT NULL DEFAULT ''
     );
+
+    CREATE TABLE IF NOT EXISTS bank_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      account_name TEXT NOT NULL,
+      bank_name TEXT NOT NULL DEFAULT '',
+      account_number TEXT NOT NULL DEFAULT '',
+      ifsc TEXT NOT NULL DEFAULT '',
+      upi_id TEXT NOT NULL DEFAULT '',
+      opening_balance REAL NOT NULL DEFAULT 0,
+      current_balance REAL NOT NULL DEFAULT 0,
+      is_default INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cheques (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      direction TEXT NOT NULL DEFAULT 'RECEIVED',
+      party_name TEXT NOT NULL,
+      cheque_no TEXT NOT NULL,
+      bank_name TEXT NOT NULL DEFAULT '',
+      cheque_date TEXT NOT NULL,
+      amount REAL NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'PENDING',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS loan_accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      lender_name TEXT NOT NULL,
+      account_number TEXT NOT NULL DEFAULT '',
+      principal_amount REAL NOT NULL DEFAULT 0,
+      interest_rate REAL NOT NULL DEFAULT 0,
+      emi_amount REAL NOT NULL DEFAULT 0,
+      balance_remaining REAL NOT NULL DEFAULT 0,
+      start_date TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS salesmen (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL DEFAULT '',
+      commission_pct REAL NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS loyalty_transactions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      party_id INTEGER NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+      party_name TEXT NOT NULL,
+      points_delta REAL NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      date TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      actor TEXT NOT NULL,
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_name TEXT NOT NULL,
+      details TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS recycle_bin (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      entity_type TEXT NOT NULL,
+      entity_id INTEGER NOT NULL,
+      display_name TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      deleted_by TEXT NOT NULL DEFAULT 'Admin',
+      deleted_at TEXT NOT NULL
+    );
   `);
+
+  // Safe column migrations for existing databases
+  ensureColumn(sqlite, 'companies', 'logo_data_url', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'companies', 'settings_json', "TEXT NOT NULL DEFAULT '{}'");
+
+  ensureColumn(sqlite, 'parties', 'loyalty_points', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'parties', 'status', "TEXT NOT NULL DEFAULT 'ACTIVE'");
+  ensureColumn(sqlite, 'parties', 'reminder_days', 'INTEGER NOT NULL DEFAULT 7');
+  ensureColumn(sqlite, 'parties', 'custom_field_1', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'parties', 'custom_field_2', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'parties', 'custom_field_3', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'parties', 'custom_field_4', "TEXT NOT NULL DEFAULT ''");
+
+  ensureColumn(sqlite, 'items', 'min_wholesale_qty', 'REAL NOT NULL DEFAULT 1');
+  ensureColumn(sqlite, 'items', 'mrp_discount_sale_pct', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'items', 'mrp_discount_wholesale_pct', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'items', 'sale_discount_value', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'items', 'sale_discount_type', "TEXT NOT NULL DEFAULT 'PERCENT'");
+  ensureColumn(sqlite, 'items', 'mfg_date', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'items', 'size', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'items', 'model_no', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'items', 'serial_no', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'items', 'location_shelf', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'items', 'opening_stock_date', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'items', 'godown_id', 'INTEGER');
+  ensureColumn(sqlite, 'items', 'image_data_url', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'items', 'online_store_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'items', 'online_store_description', "TEXT NOT NULL DEFAULT ''");
+
+  ensureColumn(sqlite, 'vouchers', 'invoice_time', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'vouchers', 'party_phone', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'vouchers', 'billing_address', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'vouchers', 'shipping_address', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'vouchers', 'godown_id', 'INTEGER');
+  ensureColumn(sqlite, 'vouchers', 'godown_name', "TEXT NOT NULL DEFAULT 'Main Godown'");
+  ensureColumn(sqlite, 'vouchers', 'salesman_id', 'INTEGER');
+  ensureColumn(sqlite, 'vouchers', 'salesman_name', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'vouchers', 'invoice_discount_percent', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'vouchers', 'invoice_discount_amount', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'vouchers', 'terms_and_conditions', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'vouchers', 'custom_columns_json', "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(sqlite, 'vouchers', 'attachments_json', "TEXT NOT NULL DEFAULT '[]'");
+
+  ensureColumn(sqlite, 'voucher_items', 'free_qty', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'voucher_items', 'mrp', 'REAL NOT NULL DEFAULT 0');
+  ensureColumn(sqlite, 'voucher_items', 'batch_no', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'voucher_items', 'expiry_date', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'voucher_items', 'mfg_date', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'voucher_items', 'size', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'voucher_items', 'model_no', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'voucher_items', 'serial_no', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'voucher_items', 'description', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(sqlite, 'voucher_items', 'custom_values_json', "TEXT NOT NULL DEFAULT '{}'");
 
   dbInstance = createDrizzleNodeSqlite(sqlite, schema);
   seedDefaultData(dbInstance);
+
+  // Ensure defaults (Main Godown, Units, Godown Stock mappings) for all companies
+  const allCompanies = dbInstance.select().from(schema.companies).all();
+  for (const c of allCompanies) {
+    ensureCompanyDefaults(dbInstance, c.id);
+  }
+
   return dbInstance;
 }
 
@@ -246,6 +580,8 @@ function seedDefaultData(db: BetterSQLite3Database<typeof schema>) {
       financialYearEnd: '2027-03-31',
       invoicePrefix: 'NM',
       defaultTemplate: 'MODERN_A4',
+      logoDataUrl: '',
+      settingsJson: JSON.stringify(DEFAULT_FIRM_SETTINGS),
       isActive: true,
       createdAt: now
     })
@@ -282,6 +618,21 @@ function seedDefaultData(db: BetterSQLite3Database<typeof schema>) {
         createdAt: now
       }
     ])
+    .run();
+
+  db.insert(schema.bankAccounts)
+    .values({
+      companyId: company.id,
+      accountName: 'HDFC Current A/c',
+      bankName: 'HDFC Bank',
+      accountNumber: '50200048192011',
+      ifsc: 'HDFC0000001',
+      upiId: 'nikimart@upi',
+      openingBalance: 125000,
+      currentBalance: 125000,
+      isDefault: true,
+      createdAt: now
+    })
     .run();
 
   db.insert(schema.parties)

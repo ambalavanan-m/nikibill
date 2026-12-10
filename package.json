@@ -1,6 +1,7 @@
 {
   "name": "nikibill",
-  "version": "2.0.0",
+  "productName": "NikiBill",
+  "version": "0.0.1",
   "description": "NikiBill Enterprise POS, GST Billing, Inventory & Accounting ERP powered by Electron, React 19, Drizzle SQLite & Meta Astryx",
   "main": "./out/main/index.js",
   "author": "CraftPOS Architects",
@@ -29,7 +30,8 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tesseract.js": "^6.0.1"
+    "tesseract.js": "^6.0.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@astryxdesign/cli": "^0.7.20",

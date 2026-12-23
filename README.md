@@ -65,3 +65,8 @@ pnpm astryx
 
 - `Ctrl + F` or `Ctrl + K` — Open Global Search / Command Palette (Parties, Invoices, Items, Settings)
 - `F2` — Jump directly to Counter POS billing
+
+---
+
+For installation and troubleshooting details, refer to [SETUP_GUIDE.md](./SETUP_GUIDE.md).
+
